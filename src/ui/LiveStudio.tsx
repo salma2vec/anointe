@@ -80,15 +80,43 @@ export function LiveStudio({ mode }: { mode: InputMode }) {
           if (!cancelled)
             setStatus(devices.length ? devices.join(', ') : 'MIDI ready — awaiting a device');
         } else if (mode === 'microphone') {
+          let lastImpulseAt = 0;
+          let adaptiveFloor = 0.0025;
+          let heardSound = false;
           audio.current = new AudioEngine();
           await audio.current.startMicrophone((frame) => {
-            if (frame.onset > 0.16)
-              engine.current?.impulse(
-                36 + Math.round(frame.pitch * 48),
-                Math.min(1, frame.rms * 5 + frame.onset),
-                frame.high > frame.low ? 2 : frame.mid > frame.low ? 1 : 0,
-                performance.now(),
+            const now = performance.now();
+            const gain = useAppStore.getState().gain;
+            const sensitivity = useAppStore.getState().sensitivity;
+            const activity = Math.max(frame.rms * gain, frame.peak * gain * 0.32);
+
+            if (activity < adaptiveFloor * 2.2) {
+              adaptiveFloor = adaptiveFloor * 0.997 + activity * 0.003;
+            }
+
+            const audible = activity > Math.max(0.0025, adaptiveFloor * 1.45);
+            const sharpAttack = frame.onset > 0.025 / Math.max(0.25, sensitivity);
+            const cadence = sharpAttack ? 28 : 68;
+
+            if (audible && now - lastImpulseAt >= cadence) {
+              const register =
+                frame.high > frame.low * 1.08 ? 2 : frame.mid > frame.low * 0.92 ? 1 : 0;
+              const pressure = Math.min(
+                1,
+                Math.max(
+                  0.1,
+                  ((activity - adaptiveFloor) * 15 + frame.onset * 0.9) * (0.85 + sensitivity),
+                ),
               );
+              const note = 34 + Math.round(frame.pitch * 50 + register * 7);
+              engine.current?.impulse(note, pressure, register, now);
+              lastImpulseAt = now;
+
+              if (!heardSound) {
+                heardSound = true;
+                setStatus('Microphone active — sound is shaping matter');
+              }
+            }
           });
           if (!cancelled) setStatus('Listening through microphone');
         } else if (mode === 'audio') {
