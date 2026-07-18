@@ -71,7 +71,11 @@ class AnointeFeatureProcessor extends AudioWorkletProcessor {
       const slot = sequence % 128;
       this.sabValues.set(this.features, slot * FEATURE_COUNT);
       Atomics.store(this.sabSequences, 1, sequence + 1);
-    } else this.port.postMessage(this.features);
+      // Wake the consumer immediately. The feature payload remains in the shared ring.
+      this.port.postMessage(0);
+    } else {
+      this.port.postMessage(this.features);
+    }
   }
 }
 registerProcessor('anointe-features', AnointeFeatureProcessor);

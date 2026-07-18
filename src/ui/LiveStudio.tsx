@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AudioEngine } from '../audio/AudioEngine';
 import { MidiEngine } from '../audio/MidiEngine';
 import { RealtimeEngine } from '../engine/RealtimeEngine';
+import { CanvasFallbackEngine } from '../engine/CanvasFallbackEngine';
 import { CaptureManager } from '../export/CaptureManager';
 import type { InputMode } from './store';
 import { useAppStore } from './store';
@@ -30,7 +31,7 @@ const voiceFor = (note: number): 0 | 1 | 2 => (note < 48 ? 0 : note < 67 ? 1 : 2
 
 export function LiveStudio({ mode }: { mode: InputMode }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const engine = useRef<RealtimeEngine | undefined>(undefined);
+  const engine = useRef<RealtimeEngine | CanvasFallbackEngine | undefined>(undefined);
   const audio = useRef<AudioEngine | undefined>(undefined);
   const [latency, setLatency] = useState(0);
   const [status, setStatus] = useState('Preparing the field');
@@ -38,18 +39,24 @@ export function LiveStudio({ mode }: { mode: InputMode }) {
   const state = useAppStore();
   useEffect(() => {
     if (!canvas.current) return;
+    const timer = setTimeout(() => setReveal(false), 2300);
     try {
       engine.current = new RealtimeEngine(canvas.current);
       engine.current.onLatency(setLatency);
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'WebGL2 unavailable');
-      return;
+    } catch {
+      try {
+        engine.current = new CanvasFallbackEngine(canvas.current);
+        engine.current.onLatency(setLatency);
+        setStatus('Compatibility field ready — listening locally');
+      } catch (fallbackError) {
+        setStatus(
+          fallbackError instanceof Error ? fallbackError.message : 'Visual canvas unavailable',
+        );
+      }
     }
-    const timer = setTimeout(() => setReveal(false), 2300);
     return () => {
       clearTimeout(timer);
       engine.current?.dispose();
-      audio.current?.stop();
     };
   }, []);
   useEffect(() => {
@@ -64,6 +71,7 @@ export function LiveStudio({ mode }: { mode: InputMode }) {
   useEffect(() => engine.current?.setFrozen(state.frozen), [state.frozen]);
   useEffect(() => {
     let cancelled = false;
+    let inputAudio: AudioEngine | undefined;
     const start = async () => {
       try {
         if (mode === 'midi') {
@@ -83,8 +91,9 @@ export function LiveStudio({ mode }: { mode: InputMode }) {
           let lastImpulseAt = 0;
           let adaptiveFloor = 0.0025;
           let heardSound = false;
-          audio.current = new AudioEngine();
-          await audio.current.startMicrophone((frame) => {
+          inputAudio = new AudioEngine();
+          audio.current = inputAudio;
+          await inputAudio.startMicrophone((frame) => {
             const now = performance.now();
             const gain = useAppStore.getState().gain;
             const sensitivity = useAppStore.getState().sensitivity;
@@ -126,8 +135,9 @@ export function LiveStudio({ mode }: { mode: InputMode }) {
           input.onchange = async () => {
             const file = input.files?.[0];
             if (!file) return;
-            audio.current = new AudioEngine();
-            await audio.current.openFile(file, (frame) => {
+            inputAudio = new AudioEngine();
+            audio.current = inputAudio;
+            await inputAudio.openFile(file, (frame) => {
               if (frame.onset > 0.12)
                 engine.current?.impulse(
                   38 + Math.round(frame.pitch * 45),
@@ -147,6 +157,7 @@ export function LiveStudio({ mode }: { mode: InputMode }) {
     void start();
     return () => {
       cancelled = true;
+      inputAudio?.stop();
     };
   }, [mode]);
   useEffect(() => {

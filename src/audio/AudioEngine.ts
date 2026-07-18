@@ -21,8 +21,8 @@ export class AudioEngine {
   private worklet?: AudioWorkletNode;
   private ring?: FeatureRingBuffer;
   private readonly latest = new Float32Array(FEATURE_COUNT);
-  private raf = 0;
   private callback?: (frame: AudioFeatureFrame) => void;
+  private stopped = false;
 
   async startMicrophone(callback: (frame: AudioFeatureFrame) => void): Promise<void> {
     this.callback = callback;
@@ -30,6 +30,7 @@ export class AudioEngine {
     await this.context.audioWorklet.addModule(
       new URL('./AudioWorkletProcessor.ts', import.meta.url),
     );
+    if (this.stopped) return;
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         echoCancellation: false,
@@ -38,6 +39,10 @@ export class AudioEngine {
         channelCount: 1,
       },
     });
+    if (this.stopped) {
+      this.stream.getTracks().forEach((track) => track.stop());
+      return;
+    }
     const source = this.context.createMediaStreamSource(this.stream);
     this.worklet = new AudioWorkletNode(this.context, 'anointe-features', {
       numberOfInputs: 1,
@@ -47,12 +52,15 @@ export class AudioEngine {
     if (crossOriginIsolated && typeof SharedArrayBuffer !== 'undefined') {
       this.ring = new FeatureRingBuffer();
       this.worklet.port.postMessage({ sab: this.ring.buffer });
-      this.poll();
-    } else
-      this.worklet.port.onmessage = (event: MessageEvent<Float32Array>) => {
+    }
+    this.worklet.port.onmessage = (event: MessageEvent<Float32Array | number>) => {
+      if (typeof event.data === 'number') {
+        if (!this.ring?.readLatest(this.latest)) return;
+      } else {
         this.latest.set(event.data);
-        this.emit();
-      };
+      }
+      this.emit();
+    };
     const mute = this.context.createGain();
     mute.gain.value = 0;
     source.connect(this.worklet).connect(mute).connect(this.context.destination);
@@ -77,14 +85,10 @@ export class AudioEngine {
     await this.context.resume();
   }
   stop(): void {
-    cancelAnimationFrame(this.raf);
+    this.stopped = true;
     this.stream?.getTracks().forEach((track) => track.stop());
     void this.context?.close();
   }
-  private poll = (): void => {
-    if (this.ring?.readLatest(this.latest)) this.emit();
-    this.raf = requestAnimationFrame(this.poll);
-  };
   private emit(): void {
     this.callback?.({
       time: this.latest[FeatureIndex.Time]!,
