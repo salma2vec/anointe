@@ -9,23 +9,23 @@ import { useAppStore } from './store';
 import { ControlPanel } from './ControlPanel';
 
 const KEY_NOTES: Record<string, number> = {
-  a: 48,
-  w: 49,
-  s: 50,
-  e: 51,
-  d: 52,
+  a: 36,
+  w: 40,
+  s: 43,
+  e: 47,
+  d: 50,
   f: 53,
-  t: 54,
-  g: 55,
-  y: 56,
-  h: 57,
-  u: 58,
-  j: 59,
-  k: 60,
-  o: 61,
-  l: 62,
-  p: 63,
-  ';': 64,
+  t: 57,
+  g: 60,
+  y: 64,
+  h: 67,
+  u: 71,
+  j: 74,
+  k: 77,
+  o: 81,
+  l: 84,
+  p: 88,
+  ';': 91,
 };
 const voiceFor = (note: number): 0 | 1 | 2 => (note < 48 ? 0 : note < 67 ? 1 : 2);
 
@@ -109,7 +109,11 @@ export function LiveStudio({ mode }: { mode: InputMode }) {
 
             if (audible && now - lastImpulseAt >= cadence) {
               const register =
-                frame.high > frame.low * 1.08 ? 2 : frame.mid > frame.low * 0.92 ? 1 : 0;
+                frame.pitch > 0.34 || frame.high > frame.low * 1.18
+                  ? 2
+                  : frame.pitch < 0.13 && frame.low >= frame.mid * 0.96
+                    ? 0
+                    : 1;
               const pressure = Math.min(
                 1,
                 Math.max(
