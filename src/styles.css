@@ -301,6 +301,25 @@ select:focus-visible {
   height: 100%;
   display: block;
 }
+.listening-state {
+  position: absolute;
+  z-index: 2;
+  left: clamp(1rem, 2vw, 1.75rem);
+  bottom: clamp(1rem, 2vw, 1.5rem);
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  max-width: min(24rem, calc(100vw - 2rem));
+  color: #8997a3;
+  font-size: 0.65rem;
+  font-weight: 520;
+  letter-spacing: 0.04em;
+  opacity: 0.72;
+  transition: opacity 0.4s var(--ease);
+}
+.ui-hidden .listening-state {
+  opacity: 0;
+}
 .studio-header,
 .studio-footer,
 .triad-labels {

@@ -6,6 +6,8 @@ class AnointeFeatureProcessor extends AudioWorkletProcessor {
   private readonly features = new Float32Array(FEATURE_COUNT);
   private write = 0;
   private previousRms = 0;
+  private lowState = 0;
+  private midState = 0;
   private noiseFloor = 0.002;
   private frames = 0;
   private sabValues: Float32Array | null = null;
@@ -38,9 +40,11 @@ class AnointeFeatureProcessor extends AudioWorkletProcessor {
       sum += sample * sample;
       if (absolute > peak) peak = absolute;
       if (sample >= 0 !== previous >= 0) zcr += 1;
-      low += Math.abs(sample + previous) * 0.5;
-      high += Math.abs(sample - previous);
-      mid += absolute;
+      this.lowState += (sample - this.lowState) * 0.04;
+      this.midState += (sample - this.midState) * 0.18;
+      low += Math.abs(this.lowState);
+      mid += Math.abs(this.midState - this.lowState);
+      high += Math.abs(sample - this.midState);
       previous = sample;
     }
     const rms = Math.sqrt(sum / channel.length);
@@ -53,13 +57,13 @@ class AnointeFeatureProcessor extends AudioWorkletProcessor {
     this.features[2] = peak;
     this.features[3] = Math.min(1, (zcr / channel.length) * 4);
     this.features[4] = Math.min(1, flux * 20);
-    this.features[5] = Math.min(1, (low / channel.length) * 2);
-    this.features[6] = Math.min(1, (mid / channel.length) * 2);
-    this.features[7] = Math.min(1, (high / channel.length) * 2);
+    this.features[5] = Math.min(1, (low / channel.length) * 4.2);
+    this.features[6] = Math.min(1, (mid / channel.length) * 3.2);
+    this.features[7] = Math.min(1, (high / channel.length) * 2.4);
     this.features[8] = onset;
     this.features[9] = Math.min(1, (peak / (rms + 0.0001)) * 0.2);
     this.features[10] = zcr / channel.length;
-    this.features[11] = zcr > 0 ? Math.min(1, sampleRate / (zcr * 2) / 2000) : 0;
+    this.features[11] = Math.min(1, ((zcr / channel.length) * sampleRate * 0.5) / 2000);
     this.frames += 1;
     if (this.frames % 2 === 0) this.publish();
     return true;

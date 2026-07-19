@@ -24,27 +24,18 @@ export class LivingFormPool {
   private nextId = 1;
 
   strike(note: number, velocity: number, force: 0 | 1 | 2): LivingForm {
-    const related = this.forms.find((form) => form.note === note && form.lifecycle !== 'relic');
+    // Each register tends one enduring body. Notes alter its metabolism instead of
+    // leaving a new object behind, keeping the piece legible through dense passages.
+    const related = this.forms.find((form) => form.force === force);
     if (related) {
-      related.energy = Math.min(1, related.energy + velocity * 0.34);
-      related.growth = Math.min(1, related.growth + 0.09);
-      related.memory = Math.min(1, related.memory + 0.12);
+      const interval = Math.abs(note - related.note);
+      related.energy = Math.min(1, related.energy + velocity * 0.18);
+      related.growth = Math.min(1, related.growth + 0.018 + velocity * 0.012);
+      related.memory = Math.min(1, related.memory + 0.035);
+      related.tension += (((interval % 12) / 11) * 0.72 + velocity * 0.28 - related.tension) * 0.22;
+      related.direction += (((note - related.note) / 24) * 0.18 - related.direction) * 0.12;
+      related.note = note;
       return related;
-    }
-    const nearby = this.forms.find(
-      (form) => Math.abs(form.note - note) <= 3 && form.force === force,
-    );
-    if (nearby && this.forms.length > 8) {
-      nearby.energy = Math.min(1, nearby.energy + velocity * 0.22);
-      nearby.note = note;
-      return nearby;
-    }
-    if (this.forms.length >= 60) {
-      const relic = this.forms.reduce((oldest, form) =>
-        form.energy < oldest.energy ? form : oldest,
-      );
-      Object.assign(relic, this.create(note, velocity, force, relic.id));
-      return relic;
     }
     const form = this.create(note, velocity, force, this.nextId++);
     this.forms.push(form);
@@ -54,9 +45,10 @@ export class LivingFormPool {
   update(delta: number, pedal: number): void {
     for (const form of this.forms) {
       form.age += delta;
-      form.growth += (1 - form.growth) * delta * 0.22;
-      form.energy *= Math.pow(0.975 + pedal * 0.02, delta * 60);
+      form.growth += (1 - form.growth) * delta * 0.075;
+      form.energy *= Math.pow(0.992 + pedal * 0.006, delta * 60);
       form.memory = Math.max(form.memory, pedal * 0.6);
+      form.tension += (0.34 - form.tension) * delta * 0.12;
       form.lifecycle =
         form.age < 0.15
           ? 'seed'
@@ -71,10 +63,13 @@ export class LivingFormPool {
   }
 
   private create(note: number, velocity: number, force: 0 | 1 | 2, id: number): LivingForm {
-    const pitch = (note - 21) / 87;
-    const x = -0.66 + pitch * 1.18 + Math.sin(note * 2.13) * 0.08;
-    const y =
-      force === 0 ? -0.57 + pitch * 0.13 : force === 1 ? -0.16 + pitch * 0.22 : 0.05 + pitch * 0.42;
+    const pitch = Math.max(0, Math.min(1, (note - 21) / 87));
+    const anchors = [
+      [-0.34, -0.3],
+      [0.02, -0.02],
+      [0.32, 0.22],
+    ] as const;
+    const anchor = anchors[force];
     const families: MorphologyFamily[][] = [
       ['monolith', 'shell'],
       ['membrane', 'shell'],
@@ -87,10 +82,10 @@ export class LivingFormPool {
       family: familyList[note % familyList.length]!,
       lifecycle: 'seed',
       force,
-      x,
-      y,
+      x: anchor[0] + (pitch - 0.5) * 0.12,
+      y: anchor[1] + (pitch - 0.5) * 0.1,
       direction: ((note % 12) - 5.5) * 0.055,
-      scale: 0.1 + velocity * 0.16,
+      scale: 0.2 + velocity * 0.1,
       age: 0,
       energy: velocity,
       tension: (note % 12) / 11,

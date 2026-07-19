@@ -30,6 +30,9 @@ export class RealtimeEngine {
     () => new THREE.Vector4(),
   );
   private readonly material: THREE.ShaderMaterial;
+  private readonly audioTarget = new THREE.Vector4();
+  private readonly audioFast = new THREE.Vector4();
+  private readonly audioExpressive = new THREE.Vector4();
   private animationFrame = 0;
   private lastTime = performance.now();
   private pedal = 0;
@@ -68,6 +71,8 @@ export class RealtimeEngine {
         uBlush: { value: 0.42 },
         uCharcoal: { value: 0.54 },
         uPorcelain: { value: 0.62 },
+        uAudioFast: { value: this.audioFast },
+        uAudioExpressive: { value: this.audioExpressive },
         uCount: { value: 0 },
         uForms: { value: this.formData },
         uTraits: { value: this.traitData },
@@ -104,6 +109,9 @@ export class RealtimeEngine {
   }
   setPedal(value: number, timestamp = performance.now()): void {
     this.commands.enqueue({ kind: VisualCommandKind.Pedal, timestamp, note: 0, value, voice: 0 });
+  }
+  updateAudio(low: number, mid: number, high: number, amplitude: number): void {
+    this.audioTarget.set(low, mid, high, amplitude);
   }
   clear(): void {
     for (const form of this.pool.forms) {
@@ -143,6 +151,24 @@ export class RealtimeEngine {
     this.lastTime = now;
     this.commands.drain(this.consume);
     this.clock.advance(delta, (step) => this.pool.update(step, this.pedal));
+    const fastAttack = 1 - Math.exp(-delta * 28);
+    const fastRelease = 1 - Math.exp(-delta * 5.5);
+    const expressiveAttack = 1 - Math.exp(-delta * 4.2);
+    const expressiveRelease = 1 - Math.exp(-delta * 1.15);
+    for (let channel = 0; channel < 4; channel += 1) {
+      const target = this.audioTarget.getComponent(channel);
+      const fast = this.audioFast.getComponent(channel);
+      const expressive = this.audioExpressive.getComponent(channel);
+      this.audioFast.setComponent(
+        channel,
+        fast + (target - fast) * (target > fast ? fastAttack : fastRelease),
+      );
+      this.audioExpressive.setComponent(
+        channel,
+        expressive +
+          (target - expressive) * (target > expressive ? expressiveAttack : expressiveRelease),
+      );
+    }
     this.silence = Math.min(1, this.silence + delta * 0.12);
     const forms = this.pool.forms.slice(0, 64);
     for (let i = 0; i < forms.length; i += 1) {

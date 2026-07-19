@@ -14,6 +14,14 @@ describe('LivingFormPool', () => {
   it('keeps the population bounded', () => {
     const pool = new LivingFormPool();
     for (let i = 0; i < 200; i += 1) pool.strike(20 + i, 0.4, (i % 3) as 0 | 1 | 2);
-    expect(pool.forms.length).toBeLessThanOrEqual(60);
+    expect(pool.forms.length).toBeLessThanOrEqual(3);
+  });
+  it('tends one persistent body per register', () => {
+    const pool = new LivingFormPool();
+    pool.strike(36, 0.6, 0);
+    pool.strike(55, 0.6, 1);
+    pool.strike(84, 0.6, 2);
+    pool.strike(89, 0.8, 2);
+    expect(pool.forms.map((form) => form.force)).toEqual([0, 1, 2]);
   });
 });

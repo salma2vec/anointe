@@ -6,7 +6,6 @@ import { CanvasFallbackEngine } from '../engine/CanvasFallbackEngine';
 import { CaptureManager } from '../export/CaptureManager';
 import type { InputMode } from './store';
 import { useAppStore } from './store';
-import { ControlPanel } from './ControlPanel';
 
 const KEY_NOTES: Record<string, number> = {
   a: 36,
@@ -33,7 +32,6 @@ export function LiveStudio({ mode }: { mode: InputMode }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const engine = useRef<RealtimeEngine | CanvasFallbackEngine | undefined>(undefined);
   const audio = useRef<AudioEngine | undefined>(undefined);
-  const [latency, setLatency] = useState(0);
   const [status, setStatus] = useState('Preparing the field');
   const [reveal, setReveal] = useState(true);
   const state = useAppStore();
@@ -42,11 +40,9 @@ export function LiveStudio({ mode }: { mode: InputMode }) {
     const timer = setTimeout(() => setReveal(false), 2300);
     try {
       engine.current = new RealtimeEngine(canvas.current);
-      engine.current.onLatency(setLatency);
     } catch {
       try {
         engine.current = new CanvasFallbackEngine(canvas.current);
-        engine.current.onLatency(setLatency);
         setStatus('Compatibility field ready — listening locally');
       } catch (fallbackError) {
         setStatus(
@@ -98,6 +94,12 @@ export function LiveStudio({ mode }: { mode: InputMode }) {
             const gain = useAppStore.getState().gain;
             const sensitivity = useAppStore.getState().sensitivity;
             const activity = Math.max(frame.rms * gain, frame.peak * gain * 0.32);
+            engine.current?.updateAudio(
+              Math.min(1, frame.low * gain * 2.4),
+              Math.min(1, frame.mid * gain * 2.2),
+              Math.min(1, frame.high * gain * 1.8),
+              Math.min(1, activity * 3.2),
+            );
 
             if (activity < adaptiveFloor * 2.2) {
               adaptiveFloor = adaptiveFloor * 0.997 + activity * 0.003;
@@ -105,7 +107,7 @@ export function LiveStudio({ mode }: { mode: InputMode }) {
 
             const audible = activity > Math.max(0.0025, adaptiveFloor * 1.45);
             const sharpAttack = frame.onset > 0.025 / Math.max(0.25, sensitivity);
-            const cadence = sharpAttack ? 28 : 68;
+            const cadence = sharpAttack ? 72 : heardSound ? 520 : 0;
 
             if (audible && now - lastImpulseAt >= cadence) {
               const register =
@@ -142,6 +144,7 @@ export function LiveStudio({ mode }: { mode: InputMode }) {
             inputAudio = new AudioEngine();
             audio.current = inputAudio;
             await inputAudio.openFile(file, (frame) => {
+              engine.current?.updateAudio(frame.low, frame.mid, frame.high, frame.rms);
               if (frame.onset > 0.12)
                 engine.current?.impulse(
                   38 + Math.round(frame.pitch * 45),
@@ -205,53 +208,15 @@ export function LiveStudio({ mode }: { mode: InputMode }) {
         <span>and</span>
         <span>respond</span>
       </div>
-      <header className="studio-header">
-        <div className="wordmark">
-          ANOINTE <i>01</i>
-        </div>
-        <div className="preset">
-          <span>Current temperament</span>
-          <b>Fairytale</b>
-          <em>Moss, Tin and Faraway Light</em>
-        </div>
-        <button className="panel-trigger" onClick={() => state.set({ panelOpen: true })}>
-          Temper the matter <span>+</span>
-        </button>
-      </header>
-      <div className="triad-labels" aria-hidden="true">
-        <span>
-          SKY <i />
-        </span>
-        <span>
-          HUMAN <i />
-        </span>
-        <span>
-          EARTH <i />
-        </span>
+      <div className="listening-state" role="status" aria-live="polite">
+        <i className="status-dot" />
+        <span>{status}</span>
       </div>
-      <footer className="studio-footer">
-        <div className="input-status">
-          <i className="status-dot" />
-          <span>{status}</span>
-        </div>
-        <div className="metrics">
-          <span>
-            REFLEX <b>{latency.toFixed(1)} ms</b>
-          </span>
-          <span>
-            FRAME <b>{engine.current?.quality.averageFrameMs.toFixed(1) ?? '—'} ms</b>
-          </span>
-        </div>
-        <div className="shortcuts">
-          <span>H</span> hide <span>P</span> still <span>L</span> freeze <span>C</span> clear
-        </div>
-      </footer>
       {state.frozen && (
         <div className="frozen-mark">
           FIELD HELD <button onClick={() => state.set({ frozen: false })}>Release</button>
         </div>
       )}
-      <ControlPanel />
     </main>
   );
 }
