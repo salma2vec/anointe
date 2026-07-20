@@ -17,7 +17,7 @@ const Range = ({
 }) => (
   <label className="range-control">
     <span>{label}</span>
-    <output>{value.toFixed(2)}</output>
+    <output>{step >= 1 ? value.toFixed(0) : value.toFixed(2)}</output>
     <input
       type="range"
       value={value}
@@ -39,7 +39,7 @@ export function ControlPanel() {
     >
       <div className="panel-heading">
         <div>
-          <span>MATTER / COMPOSITION</span>
+          <span>Matter / Composition</span>
           <h2>Instrument temper</h2>
         </div>
         <button onClick={() => state.set({ panelOpen: false })} aria-label="Close controls">
@@ -56,8 +56,8 @@ export function ControlPanel() {
             label="Negative space"
             value={state.negativeSpace}
             onChange={update('negativeSpace')}
-            min={0.25}
-            max={0.55}
+            min={0.2}
+            max={0.6}
           />
         </section>
         <section>
@@ -73,14 +73,9 @@ export function ControlPanel() {
         </section>
         <section>
           <h3>Composition</h3>
-          <Range
-            label="Marine ↔ mathematical"
-            value={state.marineMath}
-            onChange={update('marineMath')}
-          />
           <Range label="Earth ↔ sky" value={state.earthSky} onChange={update('earthSky')} />
           <Range label="Pedal memory" value={state.pedalMemory} onChange={update('pedalMemory')} />
-          <Range label="Mutation rate" value={state.mutation} onChange={update('mutation')} />
+          <Range label="Living mutation" value={state.mutation} onChange={update('mutation')} />
         </section>
         <section>
           <h3>Performance</h3>
@@ -90,6 +85,7 @@ export function ControlPanel() {
               value={state.quality}
               onChange={(event) => state.set({ quality: event.target.value as QualityLevel })}
             >
+              <option value="auto">Auto</option>
               <option value="exhibition">Exhibition</option>
               <option value="high">High</option>
               <option value="balanced">Balanced</option>
@@ -104,6 +100,9 @@ export function ControlPanel() {
             max={9999}
             step={1}
           />
+          <p className="panel-note">
+            Silence is active — it dries the pigment and lets the intervals become legible.
+          </p>
         </section>
       </div>
     </aside>

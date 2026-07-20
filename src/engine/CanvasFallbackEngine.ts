@@ -1,59 +1,41 @@
-import { QualityManager } from './QualityManager';
-import type { EngineSettings } from './RealtimeEngine';
+import { QualityManager, type RuntimeQuality } from './QualityManager';
+import type { EngineStats } from './RealtimeEngine';
+import { LivingFormPool, type LivingForm } from '../morphology/LivingFormPool';
+import { DISSONANCE, formTint, tintToCss } from '../materials/palette';
+import type { InstrumentSettings } from '../ui/store';
 
-type SomaticFamily = 'marine-relic' | 'somatic-cell' | 'sky-filament';
-
-interface SomaticForm {
-  voice: 0 | 1 | 2;
-  family: SomaticFamily;
-  seed: number;
-  note: number;
-  previousNote: number;
-  anchorX: number;
-  anchorY: number;
-  targetX: number;
-  targetY: number;
-  energy: number;
-  memory: number;
-  growth: number;
-  targetGrowth: number;
-  tension: number;
-  warmth: number;
-  porosity: number;
-  complexity: number;
-  curvature: number;
-  age: number;
-  strikes: number;
-}
-
-const FAMILY_BY_VOICE: readonly SomaticFamily[] = ['marine-relic', 'somatic-cell', 'sky-filament'];
-const ANCHORS: readonly (readonly [number, number])[] = [
-  [0.36, 0.7],
-  [0.5, 0.49],
-  [0.63, 0.42],
-];
-
-/** A restrained somatic material field for browsers where WebGL2 is unavailable. */
+/**
+ * The material field for browsers without WebGL2. Same living score, drawn in
+ * 2D: every note is a rose-curve body (petal count = pitch class), trails come
+ * from translucent night washes instead of a feedback buffer, and chords are
+ * sagging ligatures between held forms. API-compatible with RealtimeEngine so
+ * LiveStudio never needs to know which field it is playing.
+ */
 export class CanvasFallbackEngine {
-  private readonly organicCoordinates = new Float32Array(40);
   readonly quality = new QualityManager();
   private readonly context: CanvasRenderingContext2D;
-  private readonly forms: Array<SomaticForm | undefined> = [undefined, undefined, undefined];
+  private readonly pool = new LivingFormPool(96);
   private animationFrame = 0;
   private lastTime = performance.now();
   private frozen = false;
+  private paused = false;
   private pedal = 0;
-  private audioLow = 0;
-  private audioMid = 0;
-  private audioHigh = 0;
-  private audioAmplitude = 0;
+  private silence = 0;
+  private seedOffset = 0;
+  private audio = { low: 0, mid: 0, high: 0, amp: 0 };
+  private fpsEma = 60;
+  private latencyEma = 0;
   private latencyCallback?: (latency: number) => void;
-  private settings: EngineSettings = {
-    restraint: 0.68,
+  private settings: InstrumentSettings = {
+    restraint: 0.62,
+    negativeSpace: 0.4,
     metal: 0.58,
-    blush: 0.42,
+    blush: 0.48,
     charcoal: 0.54,
     porcelain: 0.62,
+    earthSky: 0.55,
+    pedalMemory: 0.72,
+    mutation: 0.22,
   };
 
   constructor(private readonly canvas: HTMLCanvasElement) {
@@ -61,49 +43,65 @@ export class CanvasFallbackEngine {
     if (!context) throw new Error('This browser cannot create a visual canvas.');
     this.context = context;
     this.resize();
+    this.paintGround(1);
     window.addEventListener('resize', this.resize);
     this.loop(this.lastTime);
   }
 
-  setSettings(settings: EngineSettings): void {
-    this.settings = settings;
+  impulse(
+    note: number,
+    velocity: number,
+    voice: 0 | 1 | 2,
+    timestamp = performance.now(),
+    hold = true,
+  ): void {
+    if (this.frozen || this.paused) return;
+    this.pool.strike(note, velocity, voice, hold);
+    this.silence = 0;
+    const latency = Math.max(0, performance.now() - timestamp);
+    this.latencyEma += (latency - this.latencyEma) * 0.2;
+    this.latencyCallback?.(latency);
   }
-  onLatency(callback: (latency: number) => void): void {
-    this.latencyCallback = callback;
+  release(note: number): void {
+    this.pool.release(note);
   }
-  setFrozen(frozen: boolean): void {
-    this.frozen = frozen;
+  releaseAll(): void {
+    this.pool.releaseAll();
   }
   setPedal(value: number): void {
     this.pedal = value;
   }
   updateAudio(low: number, mid: number, high: number, amplitude: number): void {
-    this.audioLow += (low - this.audioLow) * 0.18;
-    this.audioMid += (mid - this.audioMid) * 0.12;
-    this.audioHigh += (high - this.audioHigh) * 0.08;
-    this.audioAmplitude += (amplitude - this.audioAmplitude) * 0.15;
+    this.audio.low += (low - this.audio.low) * 0.16;
+    this.audio.mid += (mid - this.audio.mid) * 0.12;
+    this.audio.high += (high - this.audio.high) * 0.1;
+    this.audio.amp += (amplitude - this.audio.amp) * 0.14;
   }
-
-  impulse(note: number, velocity: number, voice: 0 | 1 | 2, timestamp = performance.now()): void {
-    if (this.frozen) return;
-    let form = this.forms[voice];
-    if (!form) {
-      form = this.createForm(note, velocity, voice);
-      this.forms[voice] = form;
-    } else {
-      this.deformForm(form, note, velocity);
-    }
-    this.latencyCallback?.(performance.now() - timestamp);
+  setSettings(settings: InstrumentSettings): void {
+    this.settings = settings;
   }
-
+  setQuality(level: RuntimeQuality | 'auto'): void {
+    /* The 2D field renders at a fixed, already-conservative budget. */
+    void level;
+  }
+  setSeed(seed: number): void {
+    this.seedOffset = (seed % 1000) * 0.37;
+  }
+  setFrozen(frozen: boolean): void {
+    this.frozen = frozen;
+  }
+  setPaused(paused: boolean): void {
+    this.paused = paused;
+  }
+  onLatency(callback: (latency: number) => void): void {
+    this.latencyCallback = callback;
+  }
+  get stats(): EngineStats {
+    return { fps: this.fpsEma, latencyMs: this.latencyEma, forms: this.pool.forms.length };
+  }
   clear(): void {
-    for (const form of this.forms) {
-      if (!form) continue;
-      form.energy *= 0.1;
-      form.memory *= 0.35;
-      form.targetGrowth = Math.max(0.42, form.targetGrowth * 0.78);
-      form.complexity *= 0.72;
-    }
+    this.pool.clear();
+    this.paintGround(0.55);
   }
   capture(type: 'image/png' | 'image/webp' = 'image/png'): string {
     return this.canvas.toDataURL(type, 1);
@@ -113,63 +111,12 @@ export class CanvasFallbackEngine {
     window.removeEventListener('resize', this.resize);
   }
 
-  private createForm(note: number, velocity: number, voice: 0 | 1 | 2): SomaticForm {
-    const anchor = ANCHORS[voice] ?? ANCHORS[1]!;
-    const seed = note * 0.731 + voice * 17.117;
-    return {
-      voice,
-      family: FAMILY_BY_VOICE[voice] ?? 'somatic-cell',
-      seed,
-      note,
-      previousNote: note,
-      anchorX: anchor[0],
-      anchorY: anchor[1],
-      targetX: anchor[0],
-      targetY: anchor[1],
-      energy: Math.max(0.18, velocity),
-      memory: 0.28,
-      growth: 0.02,
-      targetGrowth: 0.62 + velocity * 0.2,
-      tension: velocity * 0.46,
-      warmth: voice === 1 ? 0.56 : 0.22,
-      porosity: 0.18 + this.hash(seed) * 0.16,
-      complexity: 0.22,
-      curvature: 0.42,
-      age: 0,
-      strikes: 1,
-    };
-  }
-
-  private deformForm(form: SomaticForm, note: number, velocity: number): void {
-    const interval = Math.max(-1, Math.min(1, (note - form.note) / 12));
-    const anchor = ANCHORS[form.voice] ?? ANCHORS[1]!;
-    form.previousNote = form.note;
-    form.note = note;
-    form.energy = Math.min(1, form.energy + velocity * 0.3);
-    form.memory = Math.min(1, form.memory + 0.018 + this.pedal * 0.025);
-    form.targetGrowth = Math.min(1.28, form.targetGrowth + 0.0035 + velocity * 0.0025);
-    form.tension += (Math.abs(interval) * 0.72 + velocity * 0.28 - form.tension) * 0.22;
-    form.warmth += ((form.voice === 1 ? velocity : velocity * 0.32) - form.warmth) * 0.08;
-    form.porosity = Math.min(0.78, form.porosity + (velocity > 0.7 ? 0.008 : 0.0015));
-    form.complexity = Math.min(1, form.complexity + 0.004 + Math.abs(interval) * 0.006);
-    form.curvature += (0.38 + interval * 0.2 - form.curvature) * 0.09;
-    form.targetX = Math.max(
-      anchor[0] - 0.08,
-      Math.min(anchor[0] + 0.08, form.targetX + interval * 0.012),
-    );
-    form.targetY = Math.max(
-      anchor[1] - 0.1,
-      Math.min(anchor[1] + 0.08, form.targetY - interval * 0.016),
-    );
-    form.age = 0;
-    form.strikes += 1;
-  }
-
   private readonly resize = (): void => {
     const ratio = Math.min(devicePixelRatio, 1.5);
-    this.canvas.width = Math.floor(this.canvas.clientWidth * ratio);
-    this.canvas.height = Math.floor(this.canvas.clientHeight * ratio);
+    this.canvas.width = Math.max(2, Math.floor(this.canvas.clientWidth * ratio));
+    this.canvas.height = Math.max(2, Math.floor(this.canvas.clientHeight * ratio));
     this.context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    this.paintGround(1);
   };
 
   private readonly loop = (now: number): void => {
@@ -177,265 +124,174 @@ export class CanvasFallbackEngine {
     const frameStart = performance.now();
     const delta = Math.min(0.05, (now - this.lastTime) / 1000);
     this.lastTime = now;
-    this.draw(delta, now * 0.001);
+    if (!this.frozen && !this.paused) {
+      this.pool.update(delta, this.pedal, this.settings.pedalMemory);
+      this.silence = Math.min(1, this.silence + delta * 0.09);
+      this.draw(delta, now / 1000 + this.seedOffset);
+    }
+    if (delta > 0) this.fpsEma += (1 / Math.max(delta, 1e-3) - this.fpsEma) * 0.05;
     this.quality.sample(performance.now() - frameStart);
   };
+
+  /** Full-strength ground wash — used on resize and gentle clear. */
+  private paintGround(alpha: number): void {
+    const width = this.canvas.clientWidth;
+    const height = this.canvas.clientHeight;
+    const context = this.context;
+    context.globalAlpha = alpha;
+    context.fillStyle = '#100d0c';
+    context.fillRect(0, 0, width, height);
+    const haze = context.createRadialGradient(
+      width * 0.5,
+      height * 0.44,
+      0,
+      width * 0.5,
+      height * 0.44,
+      Math.max(width, height) * 0.7,
+    );
+    haze.addColorStop(0, '#1d1613');
+    haze.addColorStop(0.6, '#151010');
+    haze.addColorStop(1, '#0e0b0a');
+    context.fillStyle = haze;
+    context.fillRect(0, 0, width, height);
+    context.globalAlpha = 1;
+  }
 
   private draw(delta: number, time: number): void {
     const width = this.canvas.clientWidth;
     const height = this.canvas.clientHeight;
     const context = this.context;
-    context.fillStyle = '#101923';
+    // Translucent night wash — the 2D stand-in for the feedback trail.
+    const memory = this.pedal * this.settings.pedalMemory;
+    const fade = Math.min(
+      0.32,
+      Math.max(0.03, (0.16 - memory * 0.12 + this.silence * 0.05) * delta * 60),
+    );
+    context.fillStyle = `rgba(16,13,12,${fade.toFixed(3)})`;
     context.fillRect(0, 0, width, height);
 
-    const atmosphere = context.createRadialGradient(
-      width * 0.48,
-      height * 0.46,
-      0,
-      width * 0.48,
-      height * 0.46,
-      Math.max(width, height) * 0.72,
-    );
-    atmosphere.addColorStop(0, '#20232a');
-    atmosphere.addColorStop(0.56, '#151d26');
-    atmosphere.addColorStop(1, '#0d151e');
-    context.fillStyle = atmosphere;
-    context.fillRect(0, 0, width, height);
-    for (let voice = 0; voice < this.forms.length; voice += 1) {
-      const form = this.forms[voice];
-      if (!form) continue;
-      form.age += delta;
-      form.growth += (form.targetGrowth - form.growth) * delta * 0.58;
-      form.anchorX += (form.targetX - form.anchorX) * delta * 0.42;
-      form.anchorY += (form.targetY - form.anchorY) * delta * 0.42;
-      form.energy = Math.max(0.045, form.energy * Math.pow(0.974 + this.pedal * 0.019, delta * 60));
-      form.memory = Math.max(0.2, form.memory - delta * 0.0018 * (1 - this.pedal));
-      this.drawForm(form, width, height, time);
-    }
-    this.drawGrain(width, height);
-  }
+    const yOffset = (this.settings.earthSky - 0.5) * 0.3;
+    const toScreenX = (x: number) => (x * 0.5 + 0.5) * width;
+    const toScreenY = (y: number) => (1 - (y + yOffset + 1) * 0.5) * height;
 
-  private drawForm(form: SomaticForm, width: number, height: number, time: number): void {
-    const context = this.context;
-    const base = Math.min(width, height);
-    const voiceScale = form.voice === 0 ? 0.17 : form.voice === 1 ? 0.205 : 0.125;
-    const scale = base * voiceScale * form.growth;
-    const reflex =
-      Math.exp(-form.age * 5.2) * form.energy + this.audioHigh * 0.08 + this.audioAmplitude * 0.04;
-    const breath =
-      1 +
-      Math.sin(time * 0.28 + form.seed) *
-        (0.006 + this.audioLow * 0.024) *
-        (1 - Math.min(0.7, form.age / 8));
-    context.save();
-    context.translate(form.anchorX * width, form.anchorY * height);
-    context.scale(breath + this.audioMid * 0.006, breath - this.audioMid * 0.004);
-    if (form.family === 'marine-relic') this.drawMarineRelic(form, scale, reflex);
-    else if (form.family === 'somatic-cell') this.drawSomaticCell(form, scale, reflex);
-    else this.drawSkyFilament(form, scale, reflex);
-    context.restore();
-  }
-
-  private drawSomaticCell(form: SomaticForm, scale: number, reflex: number): void {
-    const context = this.context;
-    context.save();
-    context.rotate((form.curvature - 0.5) * 0.32);
-    const wash = context.createRadialGradient(
-      -scale * 0.24,
-      -scale * 0.2,
-      scale * 0.06,
-      0,
-      0,
-      scale * 1.18,
-    );
-    wash.addColorStop(0, `rgba(201,154,130,${0.18 + form.warmth * 0.14})`);
-    wash.addColorStop(0.52, `rgba(200,157,160,${0.22 + this.settings.blush * 0.2})`);
-    wash.addColorStop(1, 'rgba(142,135,156,0.08)');
-    this.traceOrganic(form.seed, scale * 1.24, scale * 0.82, 7, 0.22, 0.14);
-    context.fillStyle = wash;
-    context.fill();
-    context.strokeStyle = `rgba(215,199,191,${0.16 + this.settings.porcelain * 0.12 + reflex * 0.06})`;
-    context.lineWidth = 0.8;
-    context.stroke();
-
-    context.save();
-    context.translate(scale * 0.06, scale * 0.015);
-    this.traceOrganic(form.seed + 4.3, scale * 0.91, scale * 0.57, 6, 0.16, -0.08);
-    context.fillStyle = 'rgba(184,131,137,0.12)';
-    context.fill();
-    context.restore();
-
-    const vacuoles = 2 + Math.floor(form.complexity * 2.2);
-    for (let index = 0; index < vacuoles; index += 1) {
-      const angle = form.seed * 0.2 + index * 2.24;
-      const radius = scale * (0.23 + this.hash(form.seed + index) * 0.08);
-      context.save();
-      context.translate(Math.cos(angle) * scale * 0.43, Math.sin(angle) * scale * 0.24);
-      this.traceOrganic(form.seed + index * 9.1, radius, radius * 0.68, 5, 0.2, angle);
-      context.fillStyle = index === 0 ? 'rgba(23,21,21,0.54)' : 'rgba(217,211,200,0.1)';
-      context.fill();
-      context.strokeStyle = index === 0 ? 'rgba(168,167,163,0.44)' : 'rgba(215,199,191,0.3)';
-      context.lineWidth = 1;
-      context.stroke();
-      context.restore();
-    }
-
-    context.restore();
-  }
-
-  private drawMarineRelic(form: SomaticForm, scale: number, reflex: number): void {
-    const context = this.context;
-    context.save();
-    context.rotate(-0.12 + (form.curvature - 0.5) * 0.2);
-    context.beginPath();
-    context.moveTo(-scale * 1.18, scale * 0.2);
-    context.bezierCurveTo(
-      -scale * 0.96,
-      -scale * 0.54,
-      -scale * 0.4,
-      -scale * 0.82,
-      scale * 0.06,
-      -scale * 0.66,
-    );
-    context.bezierCurveTo(
-      scale * 0.52,
-      -scale * 0.56,
-      scale * 1.04,
-      -scale * 0.12,
-      scale * 1.12,
-      scale * 0.28,
-    );
-    context.bezierCurveTo(
-      scale * 0.72,
-      scale * 0.72,
-      scale * 0.08,
-      scale * 0.78,
-      -scale * 0.44,
-      scale * 0.6,
-    );
-    context.bezierCurveTo(
-      -scale * 0.84,
-      scale * 0.52,
-      -scale * 1.05,
-      scale * 0.4,
-      -scale * 1.18,
-      scale * 0.2,
-    );
-    context.closePath();
-    const mineral = context.createLinearGradient(-scale, -scale * 0.5, scale, scale * 0.55);
-    mineral.addColorStop(0, `rgba(28,32,37,${0.86 + this.settings.charcoal * 0.1})`);
-    mineral.addColorStop(0.46, 'rgba(88,91,94,0.58)');
-    mineral.addColorStop(1, 'rgba(62,68,72,0.72)');
-    context.fillStyle = mineral;
-    context.fill();
-    context.strokeStyle = `rgba(168,167,163,${0.12 + this.settings.metal * 0.1 + reflex * 0.05})`;
-    context.lineWidth = 0.8;
-    context.stroke();
-
-    const apertures = 1 + Math.floor(form.porosity * 3);
-    for (let aperture = 0; aperture < apertures; aperture += 1) {
-      context.save();
-      context.translate(scale * (0.05 + aperture * 0.28), scale * (-0.12 + aperture * 0.14));
-      this.traceOrganic(form.seed + aperture * 7.7, scale * 0.11, scale * 0.08, 5, 0.18, aperture);
-      context.fillStyle = 'rgba(9,13,18,0.68)';
-      context.fill();
-      context.strokeStyle = 'rgba(206,207,204,0.25)';
-      context.lineWidth = 0.8;
-      context.stroke();
-      context.restore();
-    }
-
-    context.restore();
-  }
-
-  private drawSkyFilament(form: SomaticForm, scale: number, reflex: number): void {
-    const context = this.context;
-    context.save();
-    context.rotate((form.curvature - 0.5) * 0.45);
-    const glaze = context.createRadialGradient(
-      -scale * 0.22,
-      -scale * 0.5,
-      scale * 0.06,
-      0,
-      0,
-      scale * 1.65,
-    );
-    glaze.addColorStop(0, `rgba(215,211,200,${0.38 + reflex * 0.08})`);
-    glaze.addColorStop(0.5, 'rgba(158,174,164,0.34)');
-    glaze.addColorStop(1, 'rgba(69,85,110,0.12)');
-    this.traceOrganic(form.seed, scale * 0.66, scale * 1.08, 5, 0.18, form.tension);
-    context.fillStyle = glaze;
-    context.fill();
-
-    context.save();
-    context.translate(scale * 0.28, -scale * 0.58);
-    this.traceOrganic(form.seed + 8.4, scale * 0.42, scale * 0.4, 6, 0.16, -0.3);
-    context.fillStyle = 'rgba(206,207,204,0.2)';
-    context.fill();
-    context.restore();
-
-    context.save();
-    context.translate(-scale * 0.24, scale * 0.5);
-    this.traceOrganic(form.seed + 12.7, scale * 0.34, scale * 0.36, 4, 0.14, 0.5);
-    context.fillStyle = 'rgba(142,135,156,0.18)';
-    context.fill();
-    context.restore();
-    context.restore();
-  }
-
-  private traceOrganic(
-    seed: number,
-    radiusX: number,
-    radiusY: number,
-    lobes: number,
-    irregularity: number,
-    phase: number,
-  ): void {
-    const context = this.context;
-    const points = 20;
-    const coordinates = this.organicCoordinates;
-    for (let index = 0; index < points; index += 1) {
-      const angle = (index / points) * Math.PI * 2;
-      const lobe = Math.sin(angle * lobes + phase) * irregularity;
-      const noise = (this.hash(seed + index * 1.37) - 0.5) * irregularity * 0.45;
-      const radius = 1 + lobe + noise;
-      coordinates[index * 2] = Math.cos(angle) * radiusX * radius;
-      coordinates[index * 2 + 1] = Math.sin(angle) * radiusY * radius;
-    }
-    context.beginPath();
-    const lastX = coordinates[(points - 1) * 2]!;
-    const lastY = coordinates[(points - 1) * 2 + 1]!;
-    const firstX = coordinates[0]!;
-    const firstY = coordinates[1]!;
-    context.moveTo((lastX + firstX) * 0.5, (lastY + firstY) * 0.5);
-    for (let index = 0; index < points; index += 1) {
-      const currentX = coordinates[index * 2]!;
-      const currentY = coordinates[index * 2 + 1]!;
-      const nextIndex = (index + 1) % points;
-      const nextX = coordinates[nextIndex * 2]!;
-      const nextY = coordinates[nextIndex * 2 + 1]!;
-      context.quadraticCurveTo(
-        currentX,
-        currentY,
-        (currentX + nextX) * 0.5,
-        (currentY + nextY) * 0.5,
+    // Chord ligatures under the forms.
+    const held = this.pool.heldForms();
+    for (let i = 1; i < held.length; i += 1) {
+      const a = held[i - 1]!;
+      const b = held[i]!;
+      const interval = Math.abs(b.note - a.note);
+      const dissonance = DISSONANCE[interval % 12] ?? 0.5;
+      const strength =
+        Math.min(a.presence, b.presence) * (0.35 + Math.min(a.sustain, b.sustain) * 0.5);
+      const ax = toScreenX(a.x);
+      const ay = toScreenY(a.y);
+      const bx = toScreenX(b.x);
+      const by = toScreenY(b.y);
+      const sag = (0.04 + (Math.min(interval, 24) / 24) * 0.08) * height;
+      context.strokeStyle = tintToCss(
+        [0.84 - dissonance * 0.08, 0.83 - dissonance * 0.34, 0.78 - dissonance * 0.44],
+        Math.min(0.7, strength),
       );
+      context.lineWidth = 1.2;
+      context.beginPath();
+      context.moveTo(ax, ay);
+      context.quadraticCurveTo((ax + bx) / 2, Math.max(ay, by) + sag, bx, by);
+      context.stroke();
+    }
+
+    for (const form of this.pool.forms) {
+      this.drawForm(form, toScreenX(form.x), toScreenY(form.y), Math.min(width, height), time);
+    }
+
+    // Faint grain keeps the surface physical.
+    context.globalAlpha = 0.03;
+    context.fillStyle = '#d9d3c8';
+    for (let i = 0; i < 40; i += 1) {
+      const gx = (((Math.sin(i * 12.9898 + time) * 43758.5453) % 1) + 1) % 1;
+      const gy = (((Math.sin(i * 78.233 + time * 1.7) * 12543.123) % 1) + 1) % 1;
+      context.fillRect(gx * width, gy * height, 1, 1);
+    }
+    context.globalAlpha = 1;
+  }
+
+  /** One note, one rose — petal count is the pitch class made visible. */
+  private drawForm(form: LivingForm, x: number, y: number, minDim: number, time: number): void {
+    const context = this.context;
+    const settings = this.settings;
+    const sustain = Math.min(1, form.sustain / 1.4);
+    const formScale = 1.3 - Math.max(0, Math.min(1, (settings.negativeSpace - 0.2) / 0.4)) * 0.52;
+    const radius =
+      form.radius * (1 + sustain * 0.55 + form.energy * 0.14) * formScale * minDim * 0.5;
+    if (radius < 0.5 || form.presence < 0.015) return;
+    const petals = 3 + form.pitchClass;
+    const open = 0.3 + 0.44 * sustain;
+    const wobbleAmp = settings.mutation * (0.1 + form.tension * 0.12);
+    const tint = formTint(form.voice, form.pitchClass);
+    const alpha = Math.min(0.85, form.presence * (0.5 + sustain * 0.4 + form.energy * 0.35));
+
+    // Strike is a glyph, sustain is flesh: held matter melts the crisp rose
+    // toward an irregular biomorphic boundary, echoing the WebGL field.
+    const flesh = Math.min(
+      1,
+      Math.max(0, (sustain - 0.45) / 0.5) * (form.held ? 1 : 0.6) +
+        this.pedal * settings.pedalMemory * 0.3,
+    );
+    context.save();
+    context.translate(x, y);
+    context.beginPath();
+    const steps = 40;
+    for (let i = 0; i <= steps; i += 1) {
+      const theta = (i / steps) * Math.PI * 2;
+      const lobe = Math.cos(petals * theta + form.seed * 6.2831 + form.release * 0.9);
+      const fleshLobe =
+        Math.cos(3 * theta + form.seed * 2.5 + time * 0.2) * 0.16 +
+        (Math.sin(theta * 5.3 + form.seed * 40 + time * 0.35) - 0.5) * 0.14;
+      const wobble = wobbleAmp * Math.sin(theta * 3 + time * 0.8 + form.seed * 61);
+      const glyphEdge = (0.58 + 0.26 * sustain) * (1 - open * 0.5 + open * 0.5 * lobe) + wobble;
+      const fleshEdge = (0.62 + 0.3 * sustain) * (0.94 + fleshLobe);
+      const edge = glyphEdge * (1 - flesh) + fleshEdge * flesh;
+      const px = Math.cos(theta) * radius * edge;
+      const py = Math.sin(theta) * radius * edge;
+      if (i === 0) context.moveTo(px, py);
+      else context.lineTo(px, py);
     }
     context.closePath();
-  }
+    context.fillStyle = tintToCss(tint, alpha * 0.5);
+    context.fill();
+    // Base shading: an occluded heart gives the body weight, like the shaded
+    // impostor relief in the WebGL field.
+    const shade = context.createRadialGradient(0, 0, 0, 0, 0, radius * 0.9);
+    shade.addColorStop(0, `rgba(14,11,10,${(0.3 + flesh * 0.12).toFixed(3)})`);
+    shade.addColorStop(0.55, 'rgba(14,11,10,0.09)');
+    shade.addColorStop(1, 'rgba(14,11,10,0)');
+    context.fillStyle = shade;
+    context.fill();
+    context.strokeStyle = tintToCss(
+      [0.84, 0.83, 0.78],
+      Math.min(0.8, (0.14 + settings.metal * 0.3) * (0.5 + form.energy) * form.presence),
+    );
+    context.lineWidth = 1;
+    context.stroke();
 
-  private drawGrain(width: number, height: number): void {
-    const context = this.context;
-    context.save();
-    context.globalAlpha = 0.035;
-    context.fillStyle = '#d9d3c8';
-    for (let index = 0; index < 72; index += 1) {
-      context.fillRect(this.hash(index * 7.19) * width, this.hash(index * 13.73) * height, 1, 1);
+    // Luminous core — the strike flash.
+    const core = context.createRadialGradient(0, 0, 0, 0, 0, radius * 0.5);
+    core.addColorStop(0, tintToCss(tint, alpha * (0.4 + form.energy * 0.5)));
+    core.addColorStop(1, tintToCss(tint, 0));
+    context.fillStyle = core;
+    context.beginPath();
+    context.arc(0, 0, radius * 0.5, 0, Math.PI * 2);
+    context.fill();
+
+    // Release: seeds drift off the petal tips.
+    if (form.release > 0.01 && form.release < 2.2) {
+      const ring = radius * (0.5 + form.release * 0.42);
+      const seedAlpha = Math.exp(-form.release * 1.5) * form.presence;
+      context.fillStyle = tintToCss([0.84, 0.83, 0.78], seedAlpha * 0.6);
+      for (let i = 0; i < petals; i += 1) {
+        const theta = (i / petals) * Math.PI * 2 + form.seed * 9;
+        context.fillRect(Math.cos(theta) * ring, Math.sin(theta) * ring, 1.6, 1.6);
+      }
     }
     context.restore();
-  }
-
-  private hash(value: number): number {
-    return Math.abs(Math.sin(value * 12.9898) * 43758.5453) % 1;
   }
 }

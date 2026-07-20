@@ -3,7 +3,6 @@ export const enum VisualCommandKind {
   NoteOff = 1,
   Pedal = 2,
   Onset = 3,
-  Exhale = 4,
 }
 
 export interface VisualCommand {
@@ -12,14 +11,22 @@ export interface VisualCommand {
   note: number;
   value: number;
   voice: number;
+  /** Whether the source will send a matching NoteOff (keys and MIDI do). */
+  hold: boolean;
 }
 
+/**
+ * Single-producer single-consumer command ring on typed arrays. Input events
+ * land here from any callback and are drained once per animation frame, so
+ * the reflex path never allocates and never blocks.
+ */
 export class CommandQueue {
   private readonly kind: Uint8Array;
   private readonly timestamp: Float64Array;
   private readonly note: Uint8Array;
   private readonly value: Float32Array;
   private readonly voice: Uint8Array;
+  private readonly hold: Uint8Array;
   private read = 0;
   private write = 0;
 
@@ -29,6 +36,7 @@ export class CommandQueue {
     this.note = new Uint8Array(capacity);
     this.value = new Float32Array(capacity);
     this.voice = new Uint8Array(capacity);
+    this.hold = new Uint8Array(capacity);
   }
 
   enqueue(command: VisualCommand): void {
@@ -38,6 +46,7 @@ export class CommandQueue {
     this.note[index] = command.note;
     this.value[index] = command.value;
     this.voice[index] = command.voice;
+    this.hold[index] = command.hold ? 1 : 0;
     this.write += 1;
     if (this.write - this.read > this.capacity) this.read = this.write - this.capacity;
   }
@@ -51,6 +60,7 @@ export class CommandQueue {
         note: this.note[index]!,
         value: this.value[index]!,
         voice: this.voice[index]!,
+        hold: this.hold[index] === 1,
       });
       this.read += 1;
     }
