@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { PaletteId } from '../materials/palette';
 
 export type InputMode = 'none' | 'microphone' | 'midi' | 'audio' | 'silent';
 export type QualityLevel = 'auto' | 'exhibition' | 'high' | 'balanced' | 'low';
@@ -24,8 +25,10 @@ export interface InstrumentSettings {
   earthSky: number;
   /** How long the pedal lets matter remember. */
   pedalMemory: number;
-  /** Small living irregularity in every petal edge. */
+  /** Small living irregularity in every ink edge. */
   mutation: number;
+  /** Which ink cabinet the field paints from. */
+  palette: PaletteId;
 }
 
 interface AppState extends InstrumentSettings {
@@ -61,6 +64,7 @@ export const useAppStore = create<AppState>((set) => ({
   earthSky: 0.55,
   pedalMemory: 0.72,
   mutation: 0.22,
+  palette: 'fairytale',
   seed: 1937,
   set,
 }));
@@ -75,4 +79,5 @@ export const selectSettings = (state: AppState): InstrumentSettings => ({
   earthSky: state.earthSky,
   pedalMemory: state.pedalMemory,
   mutation: state.mutation,
+  palette: state.palette,
 });

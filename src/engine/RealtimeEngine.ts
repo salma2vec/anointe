@@ -4,7 +4,7 @@ import { FixedStepClock } from './FixedStepClock';
 import { QualityManager, type RuntimeQuality } from './QualityManager';
 import { LivingFormPool, type LivingForm } from '../morphology/LivingFormPool';
 import { PingPongTargets } from '../field/PingPongTargets';
-import { DISSONANCE, formTint } from '../materials/palette';
+import { DISSONANCE, formTint, PALETTES, type InkPalette } from '../materials/palette';
 import { createInitialMusicalState } from '../music/MusicalState';
 import { mapSynestheticGesture } from '../music/SynestheticMapper';
 import type { InstrumentSettings } from '../ui/store';
@@ -50,6 +50,7 @@ const DEFAULT_SETTINGS: InstrumentSettings = {
   earthSky: 0.55,
   pedalMemory: 0.72,
   mutation: 0.22,
+  palette: 'fairytale',
 };
 
 /**
@@ -84,7 +85,9 @@ export class RealtimeEngine {
 
   private readonly formCenter = new Float32Array(MAX_FORMS * 3);
   private readonly formRadius = new Float32Array(MAX_FORMS);
+  private readonly formAge = new Float32Array(MAX_FORMS);
   private readonly formTint = new Float32Array(MAX_FORMS * 3);
+  private readonly formTint2 = new Float32Array(MAX_FORMS * 3);
   private readonly formState = new Float32Array(MAX_FORMS * 4);
   private readonly formMisc = new Float32Array(MAX_FORMS * 4);
   private readonly arcStart = new Float32Array(MAX_ARCS * 3);
@@ -98,6 +101,7 @@ export class RealtimeEngine {
   private readonly musical = createInitialMusicalState();
 
   private settings: InstrumentSettings = { ...DEFAULT_SETTINGS };
+  private palette: InkPalette = PALETTES.fairytale;
   private qualityOverride: RuntimeQuality | null = null;
   private appliedQuality: RuntimeQuality | null = null;
   private animationFrame = 0;
@@ -181,6 +185,9 @@ export class RealtimeEngine {
         uGesture: { value: new THREE.Vector4(0.4, 0.4, 0.2, 0.4) },
         uVignette: { value: 0.42 },
         uCamDrift: { value: new THREE.Vector2() },
+        uHazeA: { value: new THREE.Color(0.045, 0.028, 0.02) },
+        uHazeB: { value: new THREE.Color(0.02, 0.03, 0.024) },
+        uHazeC: { value: new THREE.Color(0.03, 0.03, 0.026) },
       },
     });
     const compositeMesh = new THREE.Mesh(quad, this.compositeMaterial);
@@ -197,11 +204,14 @@ export class RealtimeEngine {
       uMutation: { value: this.settings.mutation },
       uPedal: { value: 0 },
       uGain: { value: 1 },
+      uHighlight: { value: new THREE.Color(0.84, 0.83, 0.78) },
     });
     const arcUniforms = () => ({
       uWidth: { value: 0.028 },
       uTime: { value: 0 },
       uGain: { value: 1 },
+      uInkA: { value: new THREE.Color(0.84, 0.83, 0.78) },
+      uInkB: { value: new THREE.Color(0.79, 0.47, 0.33) },
     });
     const additive = {
       glslVersion: THREE.GLSL3,
@@ -305,6 +315,7 @@ export class RealtimeEngine {
   }
   setSettings(settings: InstrumentSettings): void {
     this.settings = settings;
+    this.palette = PALETTES[settings.palette] ?? PALETTES.fairytale;
   }
   setQuality(level: RuntimeQuality | 'auto'): void {
     this.qualityOverride = level === 'auto' ? null : level;
@@ -364,7 +375,9 @@ export class RealtimeEngine {
     };
     add('aCenter', this.formCenter, 3);
     add('aRadius', this.formRadius, 1);
+    add('aAge', this.formAge, 1);
     add('aTint', this.formTint, 3);
+    add('aTint2', this.formTint2, 3);
     add('aState', this.formState, 4);
     add('aMisc', this.formMisc, 4);
     geometry.instanceCount = 0;
@@ -606,16 +619,23 @@ export class RealtimeEngine {
         (form.y + yOffset + drift + form.release * 0.02 * (form.voice === 0 ? -1 : 1)) * WORLD_Y;
       this.formCenter[i * 3 + 2] = (VOICE_DEPTH[form.voice] ?? 0) + (form.seed - 0.5) * 0.35;
       this.formRadius[i] = form.radius;
-      const tint = formTint(form.voice, form.pitchClass);
+      this.formAge[i] = Math.min(form.sinceStrike, 12);
+      // The marble partner is the note's fifth — two related colors per blot.
+      const tint = formTint(this.palette, form.voice, form.pitchClass);
+      const partner = formTint(this.palette, form.voice, (form.pitchClass + 7) % 12);
       this.formTint[i * 3] = tint[0];
       this.formTint[i * 3 + 1] = tint[1];
       this.formTint[i * 3 + 2] = tint[2];
+      this.formTint2[i * 3] = partner[0];
+      this.formTint2[i * 3 + 1] = partner[1];
+      this.formTint2[i * 3 + 2] = partner[2];
       this.formState[i * 4] = form.energy;
       this.formState[i * 4 + 1] = Math.min(1, form.sustain / 1.4);
-      this.formState[i * 4 + 2] = Math.min(2.4, form.release);
+      this.formState[i * 4 + 2] = Math.min(6, form.release);
       this.formState[i * 4 + 3] = form.presence;
       this.formMisc[i * 4] = form.seed;
-      this.formMisc[i * 4 + 1] = 3 + form.pitchClass;
+      // Each pitch class leans its blot along a characteristic axis.
+      this.formMisc[i * 4 + 1] = form.pitchClass * (Math.PI / 6) + form.seed * 0.8;
       this.formMisc[i * 4 + 2] = form.tension;
       this.formMisc[i * 4 + 3] = form.held ? 1 : 0;
     }
@@ -623,7 +643,9 @@ export class RealtimeEngine {
     const geometry = this.formGeometry;
     (geometry.getAttribute('aCenter') as THREE.InstancedBufferAttribute).needsUpdate = true;
     (geometry.getAttribute('aRadius') as THREE.InstancedBufferAttribute).needsUpdate = true;
+    (geometry.getAttribute('aAge') as THREE.InstancedBufferAttribute).needsUpdate = true;
     (geometry.getAttribute('aTint') as THREE.InstancedBufferAttribute).needsUpdate = true;
+    (geometry.getAttribute('aTint2') as THREE.InstancedBufferAttribute).needsUpdate = true;
     (geometry.getAttribute('aState') as THREE.InstancedBufferAttribute).needsUpdate = true;
     (geometry.getAttribute('aMisc') as THREE.InstancedBufferAttribute).needsUpdate = true;
   }
@@ -660,16 +682,18 @@ export class RealtimeEngine {
     const seconds = now / 1000 + this.seedOffset;
     const settings = this.settings;
     const pedalHold = this.pedal * settings.pedalMemory;
-    let decayBase = 0.955 + pedalHold * 0.033 - this.silence * 0.025;
+    // Water holds the ink: pigment swirls stay legible well past four
+    // seconds, and the pedal stretches the memory further still.
+    let decayBase = 0.988 + pedalHold * 0.008 - this.silence * 0.02;
     decayBase *= this.clearDamp;
     this.simMaterial.uniforms.uDecay!.value = Math.pow(
-      Math.max(0.5, Math.min(0.992, decayBase)),
+      Math.max(0.5, Math.min(0.996, decayBase)),
       Math.max(delta, 1e-3) * 60,
     );
     this.simMaterial.uniforms.uDelta!.value = Math.max(delta, 1e-3);
     this.simMaterial.uniforms.uTime!.value = seconds;
     const gestureViscosity = (this.compositeMaterial.uniforms.uGesture!.value as THREE.Vector4).w;
-    this.simMaterial.uniforms.uFlow!.value = 0.005 + (1 - gestureViscosity) * 0.011;
+    this.simMaterial.uniforms.uFlow!.value = 0.008 + (1 - gestureViscosity) * 0.014;
     this.simMaterial.uniforms.uRise!.value = (settings.earthSky - 0.5) * 0.024;
     (this.simMaterial.uniforms.uWind!.value as THREE.Vector2).set(
       this.pool.runDirection * (0.003 + this.pool.pulse * 0.02),
@@ -690,24 +714,31 @@ export class RealtimeEngine {
     );
 
     const formScale =
-      (1.3 - Math.max(0, Math.min(1, (settings.negativeSpace - 0.2) / 0.4)) * 0.52) * 1.5;
+      (1.3 - Math.max(0, Math.min(1, (settings.negativeSpace - 0.2) / 0.4)) * 0.52) * 1.9;
     // Deposits are per-frame additive: compensate for refresh rate so a 120Hz
     // display does not burn pigment twice as fast as a 60Hz one.
     const depositScale = Math.max(0.25, Math.min(2, delta * 60));
-    const trailGain = 0.19 * (1 - settings.restraint * 0.45) * depositScale;
+    const trailGain = 0.12 * (1 - settings.restraint * 0.45) * depositScale;
     this.formTrailMaterial.uniforms.uGain!.value = trailGain;
     this.arcTrailMaterial.uniforms.uGain!.value = trailGain * 0.7;
     this.formScreenMaterial.uniforms.uGain!.value = 0.5;
     this.arcScreenMaterial.uniforms.uGain!.value = 0.9;
+    const palette = this.palette;
     for (const material of [this.formTrailMaterial, this.formScreenMaterial]) {
       material.uniforms.uTime!.value = seconds;
       material.uniforms.uMetal!.value = settings.metal;
       material.uniforms.uMutation!.value = settings.mutation;
       material.uniforms.uPedal!.value = this.pedal * settings.pedalMemory;
       material.uniforms.uFormScale!.value = formScale;
+      (material.uniforms.uHighlight!.value as THREE.Color).setRGB(...palette.highlight);
     }
     for (const material of [this.arcTrailMaterial, this.arcScreenMaterial]) {
       material.uniforms.uTime!.value = seconds;
+      (material.uniforms.uInkA!.value as THREE.Color).setRGB(...palette.highlight);
+      (material.uniforms.uInkB!.value as THREE.Color).setRGB(...palette.tension);
     }
+    (this.compositeMaterial.uniforms.uHazeA!.value as THREE.Color).setRGB(...palette.haze[0]);
+    (this.compositeMaterial.uniforms.uHazeB!.value as THREE.Color).setRGB(...palette.haze[1]);
+    (this.compositeMaterial.uniforms.uHazeC!.value as THREE.Color).setRGB(...palette.haze[2]);
   }
 }

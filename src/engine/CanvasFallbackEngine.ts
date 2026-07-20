@@ -1,7 +1,20 @@
 import { QualityManager, type RuntimeQuality } from './QualityManager';
 import type { EngineStats } from './RealtimeEngine';
 import { LivingFormPool, type LivingForm } from '../morphology/LivingFormPool';
-import { DISSONANCE, formTint, tintToCss } from '../materials/palette';
+import {
+  DISSONANCE,
+  formTint,
+  PALETTES,
+  tintToCss,
+  type InkPalette,
+  type Tint,
+} from '../materials/palette';
+
+const mixTint = (a: Tint, b: Tint, f: number): Tint => [
+  a[0] + (b[0] - a[0]) * f,
+  a[1] + (b[1] - a[1]) * f,
+  a[2] + (b[2] - a[2]) * f,
+];
 import type { InstrumentSettings } from '../ui/store';
 
 /**
@@ -36,6 +49,7 @@ export class CanvasFallbackEngine {
     earthSky: 0.55,
     pedalMemory: 0.72,
     mutation: 0.22,
+    palette: 'fairytale',
   };
 
   constructor(private readonly canvas: HTMLCanvasElement) {
@@ -165,7 +179,7 @@ export class CanvasFallbackEngine {
     const memory = this.pedal * this.settings.pedalMemory;
     const fade = Math.min(
       0.32,
-      Math.max(0.03, (0.16 - memory * 0.12 + this.silence * 0.05) * delta * 60),
+      Math.max(0.015, (0.07 - memory * 0.05 + this.silence * 0.04) * delta * 60),
     );
     context.fillStyle = `rgba(16,13,12,${fade.toFixed(3)})`;
     context.fillRect(0, 0, width, height);
@@ -188,8 +202,9 @@ export class CanvasFallbackEngine {
       const bx = toScreenX(b.x);
       const by = toScreenY(b.y);
       const sag = (0.04 + (Math.min(interval, 24) / 24) * 0.08) * height;
+      const palette = this.activePalette();
       context.strokeStyle = tintToCss(
-        [0.84 - dissonance * 0.08, 0.83 - dissonance * 0.34, 0.78 - dissonance * 0.44],
+        mixTint(palette.highlight, palette.tension, dissonance),
         Math.min(0.7, strength),
       );
       context.lineWidth = 1.2;
@@ -214,60 +229,84 @@ export class CanvasFallbackEngine {
     context.globalAlpha = 1;
   }
 
-  /** One note, one rose — petal count is the pitch class made visible. */
+  private activePalette(): InkPalette {
+    return PALETTES[this.settings.palette] ?? PALETTES.fairytale;
+  }
+
+  private hash(value: number): number {
+    const s = Math.sin(value * 12.9898) * 43758.5453;
+    return s - Math.floor(s);
+  }
+
+  /** One note, one blot — an asymmetric ink body oriented by its pitch class. */
   private drawForm(form: LivingForm, x: number, y: number, minDim: number, time: number): void {
     const context = this.context;
     const settings = this.settings;
+    const palette = this.activePalette();
     const sustain = Math.min(1, form.sustain / 1.4);
     const formScale = 1.3 - Math.max(0, Math.min(1, (settings.negativeSpace - 0.2) / 0.4)) * 0.52;
+    // The drop diffuses outward with age, like ink meeting water.
+    const diffusion = 0.55 + 0.5 * (1 - Math.exp(-form.sinceStrike * 0.45));
     const radius =
-      form.radius * (1 + sustain * 0.55 + form.energy * 0.14) * formScale * minDim * 0.5;
+      form.radius *
+      (1 + sustain * 0.55 + form.energy * 0.14) *
+      diffusion *
+      formScale *
+      minDim *
+      0.5;
     if (radius < 0.5 || form.presence < 0.015) return;
-    const petals = 3 + form.pitchClass;
-    const open = 0.3 + 0.44 * sustain;
     const wobbleAmp = settings.mutation * (0.1 + form.tension * 0.12);
-    const tint = formTint(form.voice, form.pitchClass);
+    const tint = formTint(palette, form.voice, form.pitchClass);
+    const partner = formTint(palette, form.voice, (form.pitchClass + 7) % 12);
     const alpha = Math.min(0.85, form.presence * (0.5 + sustain * 0.4 + form.energy * 0.35));
 
-    // Strike is a glyph, sustain is flesh: held matter melts the crisp rose
-    // toward an irregular biomorphic boundary, echoing the WebGL field.
-    const flesh = Math.min(
+    // Time under the hand, or the pedal's memory, lets the ink spread.
+    const spread = Math.min(
       1,
-      Math.max(0, (sustain - 0.45) / 0.5) * (form.held ? 1 : 0.6) +
+      Math.max(0, (sustain - 0.35) / 0.6) * (form.held ? 1 : 0.6) +
         this.pedal * settings.pedalMemory * 0.3,
     );
+    // Each pitch class leans its blot along its own axis.
+    const axis = form.pitchClass * (Math.PI / 6) + form.seed * 0.8;
     context.save();
     context.translate(x, y);
+    context.rotate(axis);
+    context.scale(1 - 0.18 * form.tension, 1 + 0.18 * form.tension);
     context.beginPath();
-    const steps = 40;
+    const steps = 44;
     for (let i = 0; i <= steps; i += 1) {
       const theta = (i / steps) * Math.PI * 2;
-      const lobe = Math.cos(petals * theta + form.seed * 6.2831 + form.release * 0.9);
-      const fleshLobe =
-        Math.cos(3 * theta + form.seed * 2.5 + time * 0.2) * 0.16 +
-        (Math.sin(theta * 5.3 + form.seed * 40 + time * 0.35) - 0.5) * 0.14;
-      const wobble = wobbleAmp * Math.sin(theta * 3 + time * 0.8 + form.seed * 61);
-      const glyphEdge = (0.58 + 0.26 * sustain) * (1 - open * 0.5 + open * 0.5 * lobe) + wobble;
-      const fleshEdge = (0.62 + 0.3 * sustain) * (0.94 + fleshLobe);
-      const edge = glyphEdge * (1 - flesh) + fleshEdge * flesh;
+      // No radial symmetry: uneven low harmonics with seed phases make an
+      // amoebic ink body, never a star.
+      const irregular =
+        Math.sin(2 * theta + form.seed * 6.2831 + time * 0.1) * (0.24 + spread * 0.1) +
+        Math.cos(3 * theta + form.seed * 17.3 - time * 0.07) * 0.17 +
+        Math.sin(5 * theta + form.seed * 40.7) * (0.1 + wobbleAmp) +
+        Math.cos(7 * theta + form.seed * 9.1 + time * 0.12) * 0.05;
+      const edge = (0.6 + 0.28 * sustain + spread * 0.1) * (1 + irregular);
       const px = Math.cos(theta) * radius * edge;
       const py = Math.sin(theta) * radius * edge;
       if (i === 0) context.moveTo(px, py);
       else context.lineTo(px, py);
     }
     context.closePath();
-    context.fillStyle = tintToCss(tint, alpha * 0.5);
+    // Two-tone ink: the note's tint at the heart marbles toward its fifth's
+    // tint at the boundary, where the pigment pools darkest.
+    const wash = context.createRadialGradient(0, 0, 0, 0, 0, radius);
+    wash.addColorStop(0, tintToCss(tint, alpha * 0.55));
+    wash.addColorStop(0.55, tintToCss(mixTint(tint, partner, 0.6), alpha * 0.5));
+    wash.addColorStop(1, tintToCss(mixTint(partner, [0.05, 0.04, 0.04], 0.45), alpha * 0.6));
+    context.fillStyle = wash;
     context.fill();
-    // Base shading: an occluded heart gives the body weight, like the shaded
-    // impostor relief in the WebGL field.
+    // Base shading: an occluded heart gives the bead weight.
     const shade = context.createRadialGradient(0, 0, 0, 0, 0, radius * 0.9);
-    shade.addColorStop(0, `rgba(14,11,10,${(0.3 + flesh * 0.12).toFixed(3)})`);
+    shade.addColorStop(0, `rgba(14,11,10,${(0.3 + spread * 0.12).toFixed(3)})`);
     shade.addColorStop(0.55, 'rgba(14,11,10,0.09)');
     shade.addColorStop(1, 'rgba(14,11,10,0)');
     context.fillStyle = shade;
     context.fill();
     context.strokeStyle = tintToCss(
-      [0.84, 0.83, 0.78],
+      palette.highlight,
       Math.min(0.8, (0.14 + settings.metal * 0.3) * (0.5 + form.energy) * form.presence),
     );
     context.lineWidth = 1;
@@ -282,14 +321,17 @@ export class CanvasFallbackEngine {
     context.arc(0, 0, radius * 0.5, 0, Math.PI * 2);
     context.fill();
 
-    // Release: seeds drift off the petal tips.
-    if (form.release > 0.01 && form.release < 2.2) {
-      const ring = radius * (0.5 + form.release * 0.42);
-      const seedAlpha = Math.exp(-form.release * 1.5) * form.presence;
-      context.fillStyle = tintToCss([0.84, 0.83, 0.78], seedAlpha * 0.6);
-      for (let i = 0; i < petals; i += 1) {
-        const theta = (i / petals) * Math.PI * 2 + form.seed * 9;
-        context.fillRect(Math.cos(theta) * ring, Math.sin(theta) * ring, 1.6, 1.6);
+    // Satellite droplets, scattered by hash — never a ring.
+    if (form.release > 0.01 && form.release < 2.6) {
+      const seedAlpha = Math.exp(-form.release * 0.9) * form.presence;
+      context.fillStyle = tintToCss(mixTint(tint, partner, 0.5), seedAlpha * 0.5);
+      for (let i = 0; i < 4; i += 1) {
+        const angle = this.hash(form.seed * 31 + i * 7.7) * Math.PI * 2;
+        const distance = radius * (0.7 + this.hash(form.seed * 13 + i * 3.1) * 0.6);
+        const size = 1 + this.hash(form.seed * 5 + i) * 2.4;
+        context.beginPath();
+        context.arc(Math.cos(angle) * distance, Math.sin(angle) * distance, size, 0, Math.PI * 2);
+        context.fill();
       }
     }
     context.restore();

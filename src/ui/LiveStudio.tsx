@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AudioEngine } from '../audio/AudioEngine';
 import { MidiEngine } from '../audio/MidiEngine';
+import { PALETTES } from '../materials/palette';
 import { RealtimeEngine } from '../engine/RealtimeEngine';
 import { CanvasFallbackEngine } from '../engine/CanvasFallbackEngine';
 import { CaptureManager } from '../export/CaptureManager';
@@ -171,6 +172,7 @@ export function LiveStudio({ mode }: { mode: InputMode }) {
     state.earthSky,
     state.pedalMemory,
     state.mutation,
+    state.palette,
     state,
   ]);
   useEffect(() => engine.current?.setQuality(state.quality), [state.quality]);
@@ -307,7 +309,7 @@ export function LiveStudio({ mode }: { mode: InputMode }) {
       else if (code === 'KeyP')
         new CaptureManager(
           () => engine.current?.capture() ?? '',
-          () => ({ seed: useAppStore.getState().seed, preset: 'fairytale' }),
+          () => ({ seed: useAppStore.getState().seed, preset: useAppStore.getState().palette }),
         ).downloadPng();
       else if (code === 'KeyC') engine.current?.clear();
       else if (code === 'KeyL') set({ frozen: !useAppStore.getState().frozen });
@@ -315,7 +317,7 @@ export function LiveStudio({ mode }: { mode: InputMode }) {
       else if (code === 'KeyA')
         void new CaptureManager(
           () => engine.current?.capture() ?? '',
-          () => ({ seed: useAppStore.getState().seed, preset: 'fairytale' }),
+          () => ({ seed: useAppStore.getState().seed, preset: useAppStore.getState().palette }),
         ).archive(useAppStore.getState().seed);
       else return false;
       return true;
@@ -449,8 +451,8 @@ export function LiveStudio({ mode }: { mode: InputMode }) {
         </button>
         <div className="preset">
           <span>Temperament</span>
-          <b>Fairytale</b>
-          <em>Moss, Tin and Faraway Light</em>
+          <b>{PALETTES[state.palette].label}</b>
+          <em>{PALETTES[state.palette].subtitle}</em>
         </div>
         <button className="panel-trigger" onClick={() => set({ panelOpen: true })}>
           Temper

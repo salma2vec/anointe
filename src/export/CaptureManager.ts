@@ -22,12 +22,13 @@ export class CaptureManager {
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
   async archive(seed: number): Promise<void> {
+    const session = this.getSession();
     await archiveDatabase.entries.add({
       createdAt: new Date(),
       image: this.getImage(),
       seed,
-      preset: 'Fairytale — Moss, Tin and Faraway Light',
-      session: this.getSession(),
+      preset: typeof session.preset === 'string' ? session.preset : 'fairytale',
+      session,
     });
   }
 }

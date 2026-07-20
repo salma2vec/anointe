@@ -38,6 +38,9 @@ test('temper panel opens, adjusts, and closes', async ({ page }) => {
   await expect(
     page.locator('.range-control', { hasText: 'Visual restraint' }).locator('output'),
   ).toHaveText('0.90');
+  const palette = page.locator('.select-control', { hasText: 'Ink palette' }).locator('select');
+  await palette.selectOption('indigo');
+  await expect(palette).toHaveValue('indigo');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('heading', { name: 'Instrument temper' })).not.toBeVisible();
 });

@@ -1,3 +1,4 @@
+import { PALETTE_IDS, PALETTES, type PaletteId } from '../materials/palette';
 import { useAppStore, type QualityLevel } from './store';
 
 const Range = ({
@@ -62,6 +63,19 @@ export function ControlPanel() {
         </section>
         <section>
           <h3>Matter</h3>
+          <label className="select-control">
+            <span>Ink palette</span>
+            <select
+              value={state.palette}
+              onChange={(event) => state.set({ palette: event.target.value as PaletteId })}
+            >
+              {PALETTE_IDS.map((id) => (
+                <option key={id} value={id}>
+                  {PALETTES[id].label}
+                </option>
+              ))}
+            </select>
+          </label>
           <Range label="Metal presence" value={state.metal} onChange={update('metal')} />
           <Range label="Blush warmth" value={state.blush} onChange={update('blush')} />
           <Range label="Charcoal weight" value={state.charcoal} onChange={update('charcoal')} />

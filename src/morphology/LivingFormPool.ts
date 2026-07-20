@@ -84,8 +84,8 @@ export class LivingFormPool {
       existing.energy = 1;
       existing.velocity = clampedVelocity;
       existing.radius = Math.min(
-        0.17,
-        Math.max(existing.radius, 0.04 + clampedVelocity * 0.08) + existing.strikes * 0.003,
+        0.26,
+        Math.max(existing.radius, 0.07 + clampedVelocity * 0.12) + existing.strikes * 0.004,
       );
       existing.strikes += 1;
       existing.held = hold;
@@ -150,7 +150,10 @@ export class LivingFormPool {
    * how generously the pedal is honored.
    */
   update(delta: number, pedal: number, pedalMemory = 0.72): void {
-    const releaseRate = 0.95 - pedal * pedalMemory * 0.75;
+    // Every drop stays on the water for a full seven seconds: the fade is a
+    // plateau (near-full presence early) that only rolls off toward the end.
+    // The pedal stretches the plateau further still.
+    const lifetime = 7 + pedal * pedalMemory * 5;
     for (let i = this.forms.length - 1; i >= 0; i -= 1) {
       const form = this.forms[i]!;
       form.age += delta;
@@ -161,10 +164,10 @@ export class LivingFormPool {
         form.memory = Math.min(1, form.memory + delta * pedal * 0.4);
       } else {
         form.release += delta;
-        form.sustain *= Math.exp(-delta * 0.55);
-        form.memory = Math.max(form.memory * Math.exp(-delta * 0.12), pedal * pedalMemory * 0.6);
+        form.sustain *= Math.exp(-delta * 0.18);
+        form.memory = Math.max(form.memory * Math.exp(-delta * 0.07), pedal * pedalMemory * 0.6);
       }
-      const releaseFade = form.held ? 1 : Math.exp(-form.release * Math.max(0.2, releaseRate));
+      const releaseFade = form.held ? 1 : Math.exp(-Math.pow(form.release / lifetime, 2) * 2.2);
       form.presence = Math.min(
         1,
         (form.energy * 1.15 + form.sustain * 0.85 + form.memory * 0.7) * releaseFade,
@@ -201,7 +204,7 @@ export class LivingFormPool {
       voice,
       x: pitchToX(note) + (seed - 0.5) * 0.03,
       y: band + (hash(seed * 57.1) - 0.5) * 0.22,
-      radius: 0.04 + velocity * 0.08,
+      radius: 0.07 + velocity * 0.12,
       velocity,
       age: 0,
       sinceStrike: 0,
