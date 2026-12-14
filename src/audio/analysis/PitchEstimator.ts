@@ -16,7 +16,7 @@ export interface PitchObservation {
   clippingFraction: number;
   zcr: number;
   outsideRangeFrequency: number | null;
-  /** Ephemeral spectrum workspace. Copy it before retaining an observation. */
+  /** Ephemeral Hann-windowed linear magnitude spectrum. Copy before retaining. */
   spectrum: Float64Array;
 }
 
@@ -27,6 +27,7 @@ export class PitchEstimator {
   private readonly fft: RealSpectrum;
   private readonly prefix: Float64Array;
   private readonly spectrum: Float64Array;
+  private readonly hann: Float64Array;
   private readonly maxLag: number;
 
   constructor(config: AnalysisConfig) {
@@ -37,6 +38,7 @@ export class PitchEstimator {
     this.difference = new Float64Array(this.maxLag + 1);
     this.normalizedDifference = new Float64Array(this.maxLag + 1);
     this.spectrum = new Float64Array(config.windowSize + 1);
+    this.hann = Float64Array.from({ length: config.windowSize }, (_, i) => .5 - .5 * Math.cos(2 * Math.PI * i / (config.windowSize - 1)));
   }
 
   analyze(samples: Float32Array): PitchObservation {
@@ -61,7 +63,6 @@ export class PitchEstimator {
     this.fft.transform();
     for (let i = 0; i < this.fft.size; i += 1) {
       const power = this.fft.real[i]! ** 2 + this.fft.imaginary[i]! ** 2;
-      if (i < this.spectrum.length) this.spectrum[i] = Math.sqrt(power) / size;
       this.fft.real[i] = power; this.fft.imaginary[i] = 0;
     }
     this.fft.transform(true);
@@ -93,6 +94,11 @@ export class PitchEstimator {
     const ordered = [...minima].sort((a, b) => a.difference - b.difference || b.frequency - a.frequency);
     const candidate = first ?? ordered[0] ?? null;
     const candidates = candidate ? [candidate, ...ordered.filter((value) => value !== candidate).slice(0, 7)] : [];
+    // Onset features use a tapered spectrum; pitch differences keep the untapered signal.
+    this.fft.real.fill(0); this.fft.imaginary.fill(0);
+    for (let i = 0; i < size; i += 1) this.fft.real[i] = (samples[i]! - dc) * this.hann[i]!;
+    this.fft.transform();
+    for (let i = 0; i < this.spectrum.length; i += 1) this.spectrum[i] = Math.hypot(this.fft.real[i]!, this.fft.imaginary[i]!) * 2 / (size - 1);
     return { candidate, candidates, rms, peak, dc, clippingFraction: clipped / size, zcr: crossings / (size - 1), outsideRangeFrequency, spectrum: this.spectrum };
   }
 }
