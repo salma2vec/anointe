@@ -16,11 +16,13 @@ test('opens the silent studio and responds to the keyboard', async ({ page }) =>
 
 test('keyboard shortcuts choose an input and return', async ({ page }) => {
   await page.goto('/');
+  await expect(page.getByRole('button', { name: /enter/i })).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(page.getByText(/Before matter/)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('heading', { name: 'ANOINTE' })).toBeVisible();
   await page.keyboard.press('Enter');
+  await expect(page.getByText(/Before matter/)).toBeVisible();
   await page.keyboard.press('4');
   await expect(page.locator('canvas.matter-canvas')).toBeVisible();
 });

@@ -1,3 +1,4 @@
+import { productionWorkletAssets } from './production-worklet.mjs';
 import { expect, test, type Page } from '@playwright/test';
 import { FEATURE_BUFFER_BYTES, FEATURE_COUNT } from '../src/audio/FeatureRingBuffer';
 
@@ -6,10 +7,13 @@ async function startReference(page: Page): Promise<string> {
   await page.getByRole('button', { name: /enter/i }).click();
   await page.getByRole('button', { name: /^Reference tone/ }).click();
   await expect(page.getByRole('region', { name: 'Audio analysis' })).toBeVisible();
-  const request = page.waitForRequest((item) => /AudioWorkletProcessor-.*\.js/.test(item.url()));
+  // Chromium does not expose AudioWorklet module fetches as page requests.
+  // Resolve the unique emitted production asset without depending on that event.
+  const worklets = productionWorkletAssets();
+  expect(worklets).toHaveLength(1);
   await page.getByRole('button', { name: 'Start reference', exact: true }).click();
   await expect(page.getByTestId('pitch-frequency')).toContainText('440.', { timeout: 15_000 });
-  return (await request).url();
+  return new URL(worklets[0]!, page.url()).href;
 }
 
 test('measures a real generated tone through the production AudioWorklet and follows a pitch change', async ({ page }) => {
