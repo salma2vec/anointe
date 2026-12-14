@@ -12,6 +12,8 @@ jobs:
       options: --init --shm-size=1g
     steps:
       - uses: actions/checkout@v4
+      - name: Trust this checkout for benchmark provenance
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - uses: pnpm/action-setup@v4
         with:
           version: 10.0.0
