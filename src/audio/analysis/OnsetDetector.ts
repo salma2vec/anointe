@@ -8,7 +8,7 @@ export interface OnsetResult {
   eventTime: number | null;
   availableTime: number;
 }
-interface Peak { flux: number; threshold: number; rms: number; time: number }
+interface Peak { flux: number; threshold: number; rms: number; time: number; rising: boolean }
 const median = (values: number[]): number => {
   if (!values.length) return 0;
   values.sort((a, b) => a - b);
@@ -48,12 +48,12 @@ export class OnsetDetector {
     const deviation = median(this.history.map((value) => Math.abs(value - center)));
     const threshold = center + 3 * deviation + .025;
     const previous = this.previous;
-    const triggered = previous !== null && previous.rms >= this.minRms && previous.flux > previous.threshold && previous.flux >= this.olderFlux && previous.flux > flux && previous.time - this.lastOnset >= this.refractorySeconds;
+    const triggered = previous !== null && previous.rising && previous.rms >= this.minRms && previous.flux > previous.threshold && previous.flux >= this.olderFlux && previous.flux > flux && previous.time - this.lastOnset >= this.refractorySeconds;
     const eventTime = triggered ? previous.time : null;
     const strength = triggered ? Math.min(1, (previous.flux - previous.threshold) / Math.max(.1, previous.threshold)) : 0;
     if (triggered) this.lastOnset = previous.time;
     this.olderFlux = previous?.flux ?? 0;
-    this.previous = { flux, threshold, rms, time: clock.centerTime };
+    this.previous = { flux, threshold, rms, time: clock.centerTime, rising: previous === null || rms >= previous.rms * .98 };
     this.previousSpectrum.set(spectrum);
     this.history.push(flux); if (this.history.length > 31) this.history.shift();
     this.lastAvailable = clock.availableTime;
