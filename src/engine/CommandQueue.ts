@@ -5,6 +5,13 @@ export const enum VisualCommandKind {
   Onset = 3,
 }
 
+const COMMAND_KINDS: readonly VisualCommandKind[] = [
+  VisualCommandKind.NoteOn,
+  VisualCommandKind.NoteOff,
+  VisualCommandKind.Pedal,
+  VisualCommandKind.Onset,
+];
+
 export interface VisualCommand {
   kind: VisualCommandKind;
   timestamp: number;
@@ -54,8 +61,10 @@ export class CommandQueue {
   drain(consumer: (command: VisualCommand) => void): void {
     while (this.read < this.write) {
       const index = this.read % this.capacity;
+      const kind = COMMAND_KINDS[this.kind[index]!];
+      if (kind === undefined) throw new Error('Invalid visual command kind');
       consumer({
-        kind: this.kind[index]!,
+        kind,
         timestamp: this.timestamp[index]!,
         note: this.note[index]!,
         value: this.value[index]!,

@@ -23,7 +23,16 @@ class AnointeFeatureProcessor extends AudioWorkletProcessor {
     };
   }
 
-  process(inputs: Float32Array[][]): boolean {
+  process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+    // The file path must remain audible. The microphone path mutes downstream.
+    for (const output of outputs) {
+      for (let channelIndex = 0; channelIndex < output.length; channelIndex += 1) {
+        const source = inputs[0]?.[channelIndex] ?? inputs[0]?.[0];
+        const target = output[channelIndex]!;
+        target.fill(0);
+        if (source) target.set(source.subarray(0, target.length));
+      }
+    }
     const channel = inputs[0]?.[0];
     if (!channel) return true;
     let sum = 0,

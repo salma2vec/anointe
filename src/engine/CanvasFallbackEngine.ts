@@ -94,9 +94,9 @@ export class CanvasFallbackEngine {
   setSettings(settings: InstrumentSettings): void {
     this.settings = settings;
   }
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Shared renderer API; this backend has a fixed budget.
   setQuality(level: RuntimeQuality | 'auto'): void {
     /* The 2D field renders at a fixed, already-conservative budget. */
-    void level;
   }
   setSeed(seed: number): void {
     this.seedOffset = (seed % 1000) * 0.37;

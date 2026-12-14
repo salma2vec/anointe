@@ -63,7 +63,7 @@ portless proxy start
 portless anointe corepack pnpm dev
 ```
 
-Open `http://anointe.localhost:1355`.
+Open `http://anointe.localhost:1355`. For a direct development server without portless, run `PORT=5173 corepack pnpm dev` and open `http://127.0.0.1:5173`.
 
 ## Verify
 
@@ -72,10 +72,14 @@ corepack pnpm format:check
 corepack pnpm lint
 corepack pnpm typecheck
 corepack pnpm test
-corepack pnpm test:e2e
 corepack pnpm build
+corepack pnpm verify:worklet
+corepack pnpm exec playwright install chromium webkit
+corepack pnpm test:e2e
 corepack pnpm benchmark
 ```
+
+The worklet check executes the emitted JavaScript and verifies channel passthrough, silence, feature values and shared-buffer publication. Browser tests run against the production preview. Microphone and physical MIDI-device behavior still depend on browser support and device permissions.
 
 The Vite development and preview servers set COOP/COEP headers so the lock-free shared feature buffer is available. A static host should preserve those headers for the lowest-latency microphone path.
 

@@ -3,13 +3,12 @@ import { defineConfig, devices } from '@playwright/test';
 export default defineConfig({
   testDir: './e2e',
   timeout: 30_000,
-  // WebKit on macOS does not resolve custom .localhost subdomains reliably.
-  // The server still runs through portless; tests address its fixed internal port.
+  // Exercise the production output, including its emitted AudioWorklet module.
   use: { baseURL: 'http://127.0.0.1:4173', trace: 'retain-on-failure' },
   webServer: {
-    command: 'portless --force --app-port 4173 anointe corepack pnpm dev',
+    command: 'npm run preview -- --host 127.0.0.1 --port 4173 --strictPort',
     url: 'http://127.0.0.1:4173',
-    reuseExistingServer: true,
+    reuseExistingServer: false,
   },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },

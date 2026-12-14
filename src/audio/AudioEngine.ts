@@ -1,4 +1,5 @@
 import { FEATURE_COUNT, FeatureIndex, FeatureRingBuffer } from './FeatureRingBuffer';
+import workletUrl from './AudioWorkletProcessor.ts?worker&url';
 
 export interface AudioFeatureFrame {
   time: number;
@@ -27,9 +28,7 @@ export class AudioEngine {
   async startMicrophone(callback: (frame: AudioFeatureFrame) => void): Promise<void> {
     this.callback = callback;
     this.context = new AudioContext({ latencyHint: 'interactive' });
-    await this.context.audioWorklet.addModule(
-      new URL('./AudioWorkletProcessor.ts', import.meta.url),
-    );
+    await this.context.audioWorklet.addModule(workletUrl);
     if (this.stopped) return;
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: {
@@ -70,9 +69,7 @@ export class AudioEngine {
     this.callback = callback;
     this.context = new AudioContext({ latencyHint: 'interactive' });
     const buffer = await this.context.decodeAudioData(await file.arrayBuffer());
-    await this.context.audioWorklet.addModule(
-      new URL('./AudioWorkletProcessor.ts', import.meta.url),
-    );
+    await this.context.audioWorklet.addModule(workletUrl);
     this.worklet = new AudioWorkletNode(this.context, 'anointe-features');
     this.worklet.port.onmessage = (event: MessageEvent<Float32Array>) => {
       this.latest.set(event.data);
