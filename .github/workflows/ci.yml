@@ -24,6 +24,14 @@ jobs:
       - run: pnpm test
       - run: pnpm build
       - run: pnpm verify:worklet
+      - name: Reproduce and independently verify synthetic analysis
+        run: |
+          node scripts/extract-analysis-archives.mjs
+          node scripts/verify-analysis-report.mjs benchmarks/analysis_v1 --self-test
+          node scripts/verify-analysis-report.mjs benchmarks/analysis_v2 --self-test
+          pnpm benchmark:analysis --output benchmark-ci
+          node scripts/verify-analysis-report.mjs benchmark-ci --self-test
+          node scripts/summarize-analysis-panel.mjs benchmark-ci
       - run: pnpm exec playwright test --workers=1
         timeout-minutes: 6
       - uses: actions/upload-artifact@v4

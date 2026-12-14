@@ -44,7 +44,7 @@ describe('versioned feature transport', () => {
     const analyzer = new StreamingAnalyzer(16000), rows: AnalysisFrame[] = [];
     analyzer.push(Float32Array.from({ length: 2000 }, (_, i) => .2 * Math.sin(2 * Math.PI * 220 * i / 16000)), (frame) => rows.push(frame));
     const source = encodeFeatures(rows.find((row) => row.notes.events.length)!, 16000, 1, 0);
-    for (const [field, value] of [[F.Confidence, 2], [F.PitchStatus, 99], [F.EventCount, 3], [F.Event0Id, 0], [F.Version, 1], [F.Rms, NaN]]) {
+    for (const [field, value] of [[F.Confidence, 2], [F.PitchStatus, 99], [F.PitchStatus, 0], [F.EventCount, 3], [F.Event0Id, 0], [F.Version, 1], [F.Rms, NaN], [F.Rms, -1], [F.OnsetTriggered, 3], [F.ActiveId, 0]]) {
       const changed = source.slice(); changed[field!] = value!; expect(() => decodeFeatures(changed)).toThrow();
     }
   });

@@ -53,7 +53,15 @@ export function decodeFeatures(values: Float64Array): { analysis: AnalysisFrame;
   }
   const active = values[F.ActiveId]! > 0 ? { id: values[F.ActiveId]!, note: values[F.ActiveNote]!, frequency: values[F.ActiveFrequency]!, confidence: values[F.ActiveConfidence]!, startedAt: values[F.ActiveStartedAt]! } : null;
   if (active && (!Number.isInteger(active.note) || active.frequency <= 0 || active.startedAt > availableTime)) throw new RangeError('Malformed active note');
-  if (status === 'pitched' && values[F.Frequency]! <= 0) throw new RangeError('Pitched frame has no frequency');
+  if ((status === 'pitched') !== (values[F.Frequency]! > 0) || values[F.Frequency]! < 0) throw new RangeError('Pitch status and frequency disagree');
+  for (const field of [F.Rms, F.Peak, F.Flux, F.Low, F.Mid, F.High, F.RawFrequency, F.CompetitorFrequency, F.OnsetThreshold]) if (values[field]! < 0) throw new RangeError('Negative magnitude or frequency');
+  if (values[F.OnsetTriggered] !== 0 && values[F.OnsetTriggered] !== 1) throw new RangeError('Invalid onset flag');
+  if (values[F.OnsetTriggered] === 1 ? values[F.OnsetTime]! < 0 || values[F.OnsetTime]! > values[F.Time]! || values[F.Onset]! <= 0 : values[F.OnsetTime] !== -1 || values[F.Onset] !== 0) throw new RangeError('Inconsistent onset metadata');
+  if (!active && (values[F.ActiveNote] !== -1 || values[F.ActiveFrequency] !== 0 || values[F.ActiveStartedAt] !== 0 || values[F.ActiveConfidence] !== 0)) throw new RangeError('Inactive note retains active metadata');
+  if (events.some((event) => event.eventTime < 0 || event.startedAt < 0 || (event.kind === 'on' && event.eventTime !== event.startedAt))) throw new RangeError('Inconsistent note onset timestamp');
+  const lastEvent = events.at(-1);
+  if (lastEvent?.kind === 'on' && (active?.id !== lastEvent.id || active.note !== lastEvent.note)) throw new RangeError('Final note transition disagrees with active state');
+  if (lastEvent?.kind === 'off' && active?.id === lastEvent.id) throw new RangeError('Released note is still active');
   return { sampleRate, epoch: values[F.Epoch]!, invalidSamples: values[F.InvalidSamples]!, analysis: {
     clock: { index: values[F.Sequence]!, startSample, endSample, centerTime: values[F.Time]!, availableTime },
     pitch: { status, frequency: values[F.Frequency]! || null, rawFrequency: values[F.RawFrequency]! || null, confidence: values[F.Confidence]!, periodicity: values[F.Periodicity]!, ambiguity: values[F.Ambiguity]!, competitorFrequency: values[F.CompetitorFrequency]! || null },

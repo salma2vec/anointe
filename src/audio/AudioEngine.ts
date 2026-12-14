@@ -41,6 +41,7 @@ export class AudioEngine {
   }
   private createWorklet(context: AudioContext, mono = false): AudioWorkletNode {
     this.worklet = new AudioWorkletNode(context, 'anointe-features', mono ? { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] } : undefined);
+    this.worklet.onprocessorerror = () => this.fail(new Error('Audio analysis stopped; this source or sample rate could not be processed'));
     if (this.options.transport !== 'message' && crossOriginIsolated && typeof SharedArrayBuffer !== 'undefined') {
       this.ring = new FeatureRingBuffer();
       this.worklet.port.postMessage({ sab: this.ring.buffer, version: FEATURE_VERSION });
