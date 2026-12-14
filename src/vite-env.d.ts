@@ -11,4 +11,5 @@ declare function registerProcessor(
 ): void;
 
 declare const currentTime: number;
+declare const currentFrame: number;
 declare const sampleRate: number;

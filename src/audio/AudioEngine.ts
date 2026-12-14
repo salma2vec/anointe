@@ -1,4 +1,6 @@
-import { FEATURE_COUNT, FeatureIndex, FeatureRingBuffer } from './FeatureRingBuffer';
+import { FEATURE_COUNT, FEATURE_VERSION, FeatureIndex, FeatureRingBuffer } from './FeatureRingBuffer';
+import { decodeFeatures } from './FeatureCodec';
+import type { AnalysisFrame } from './analysis/StreamingAnalyzer';
 import workletUrl from './AudioWorkletProcessor.ts?worker&url';
 
 export interface AudioFeatureFrame {
@@ -14,6 +16,11 @@ export interface AudioFeatureFrame {
   sharpness: number;
   zcr: number;
   pitch: number;
+  analysis: AnalysisFrame;
+  sampleRate: number;
+  epoch: number;
+  droppedFrames: number;
+  invalidSamples: number;
 }
 
 export class AudioEngine {
@@ -21,9 +28,10 @@ export class AudioEngine {
   private stream?: MediaStream;
   private worklet?: AudioWorkletNode;
   private ring?: FeatureRingBuffer;
-  private readonly latest = new Float32Array(FEATURE_COUNT);
+  private readonly latest = new Float64Array(FEATURE_COUNT);
   private callback?: (frame: AudioFeatureFrame) => void;
   private stopped = false;
+  private droppedFrames = 0;
 
   async startMicrophone(callback: (frame: AudioFeatureFrame) => void): Promise<void> {
     this.callback = callback;
@@ -50,16 +58,9 @@ export class AudioEngine {
     });
     if (crossOriginIsolated && typeof SharedArrayBuffer !== 'undefined') {
       this.ring = new FeatureRingBuffer();
-      this.worklet.port.postMessage({ sab: this.ring.buffer });
+      this.worklet.port.postMessage({ sab: this.ring.buffer, version: FEATURE_VERSION });
     }
-    this.worklet.port.onmessage = (event: MessageEvent<Float32Array | number>) => {
-      if (typeof event.data === 'number') {
-        if (!this.ring?.readLatest(this.latest)) return;
-      } else {
-        this.latest.set(event.data);
-      }
-      this.emit();
-    };
+    this.attachTransport();
     const mute = this.context.createGain();
     mute.gain.value = 0;
     source.connect(this.worklet).connect(mute).connect(this.context.destination);
@@ -71,10 +72,7 @@ export class AudioEngine {
     const buffer = await this.context.decodeAudioData(await file.arrayBuffer());
     await this.context.audioWorklet.addModule(workletUrl);
     this.worklet = new AudioWorkletNode(this.context, 'anointe-features');
-    this.worklet.port.onmessage = (event: MessageEvent<Float32Array>) => {
-      this.latest.set(event.data);
-      this.emit();
-    };
+    this.attachTransport();
     const source = this.context.createBufferSource();
     source.buffer = buffer;
     source.connect(this.worklet).connect(this.context.destination);
@@ -86,8 +84,27 @@ export class AudioEngine {
     this.stream?.getTracks().forEach((track) => track.stop());
     void this.context?.close();
   }
+  private attachTransport(): void {
+    if (!this.worklet) return;
+    this.worklet.port.onmessage = (event: MessageEvent<{ type: string; version?: number; frame?: Float64Array }>) => {
+      if (this.stopped || event.data.version !== FEATURE_VERSION) return;
+      if (event.data.type === 'available' && this.ring) {
+        for (let i = 0; i < 128; i += 1) {
+          const result = this.ring.readNext(this.latest);
+          this.droppedFrames += result.dropped;
+          if (!result.read) break;
+          this.emit();
+        }
+      } else if (event.data.type === 'frame' && event.data.frame?.length === FEATURE_COUNT) {
+        this.latest.set(event.data.frame); this.emit();
+      }
+    };
+  }
   private emit(): void {
+    const decoded = decodeFeatures(this.latest);
     this.callback?.({
+      ...decoded,
+      droppedFrames: this.droppedFrames,
       time: this.latest[FeatureIndex.Time]!,
       rms: this.latest[FeatureIndex.Rms]!,
       peak: this.latest[FeatureIndex.Peak]!,
