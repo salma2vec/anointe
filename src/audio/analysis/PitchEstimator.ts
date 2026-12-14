@@ -96,7 +96,11 @@ export class PitchEstimator {
     const candidates = candidate ? [candidate, ...ordered.filter((value) => value !== candidate).slice(0, 7)] : [];
     // Onset features use a tapered spectrum; pitch differences keep the untapered signal.
     this.fft.real.fill(0); this.fft.imaginary.fill(0);
-    for (let i = 0; i < size; i += 1) this.fft.real[i] = (samples[i]! - dc) * this.hann[i]!;
+    let taperedMean = 0;
+    for (let i = 0; i < size; i += 1) taperedMean += samples[i]! * this.hann[i]! * 2 / (size - 1);
+    // Subtract the tapered mean. A rectangular-window mean injects phase-varying
+    // low-frequency leakage into the Hann spectrum of a steady low tone.
+    for (let i = 0; i < size; i += 1) this.fft.real[i] = (samples[i]! - taperedMean) * this.hann[i]!;
     this.fft.transform();
     for (let i = 0; i < this.spectrum.length; i += 1) this.spectrum[i] = Math.hypot(this.fft.real[i]!, this.fft.imaginary[i]!) * 2 / (size - 1);
     return { candidate, candidates, rms, peak, dc, clippingFraction: clipped / size, zcr: crossings / (size - 1), outsideRangeFrequency, spectrum: this.spectrum };

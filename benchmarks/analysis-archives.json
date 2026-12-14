@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "archives": [
+    {
+      "archive": "benchmarks/analysis_v1/results.json.gz",
+      "output": "benchmarks/analysis_v1/results.json",
+      "compressedBytes": 241926,
+      "compressedSha256": "09cd268902b3eac7de4ea62c25f1cce4e188017ddf03448aa1f9d874cf48c5c8",
+      "rawBytes": 2602770,
+      "rawSha256": "765b8d106ba47bee91d1ccdf3084e8574045dedccc52b01c4142423d1261a4ac"
+    },
+    {
+      "archive": "benchmarks/analysis_v2/results.json.gz",
+      "output": "benchmarks/analysis_v2/results.json",
+      "compressedBytes": 240705,
+      "compressedSha256": "34d1403dae6eb3232ec8970bd5f08aa9be7ae8a620d57031b605057489608c26",
+      "rawBytes": 2594745,
+      "rawSha256": "d92cc4be8af0b5d41c40d9686394eb13cf31b72f8b17679f6f1a53c828f126a0"
+    }
+  ]
+}

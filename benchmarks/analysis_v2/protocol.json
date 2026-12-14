@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "sourceGitHead": "edac88ab0d41db6af388801dffd17b93fe6b79df",
+  "sourceSha256": {
+    "src/audio/analysis/Evaluation.ts": "45f2d2060a383584a967745426d43f0e5b9b5ab702954bae12fce5eb3f85d17b",
+    "src/audio/analysis/NoteTracker.ts": "633011231656dcc5c8807013a538c3339e8654ef514d59747f2d84d5029dec6f",
+    "src/audio/analysis/OnsetDetector.ts": "4bed603e48028678ebbf11b637d8e95aa4ef3880b9d6ed102a2d99d9ec57a0ba",
+    "src/audio/analysis/PitchDecision.ts": "623b3ac3c5711f429882f7eeed95b63447050a67669c81c1d29dbd7953f81ef3",
+    "src/audio/analysis/PitchEstimator.ts": "c3e0a1861fdc2d40fa8fbee7415783f29d15d213ba8bf62e2b43648916066a17",
+    "src/audio/analysis/RealSpectrum.ts": "42a2ec9e36c000a790c558cbc3141c4dbec66c5a21e73f71a00a4ad4bfd3199c",
+    "src/audio/analysis/SampleWindow.ts": "0ad2c493faaf43fd5cfb085a01522a1af92a70219edbf2ad90c3b8aba5153e07",
+    "src/audio/analysis/StreamingAnalyzer.ts": "6c116e946da37446c4f0acabe5472e27f2289a39ed8fcd41ef7d2c68a7d68cca",
+    "src/audio/analysis/SyntheticScene.ts": "d947d0fdaef6a2c69fd125672b6b42a1bd55d680b66f462b320fca2fad1a64ff",
+    "src/audio/analysis/config.ts": "be5b8bbf01ffa5843e48975efef2a72699ed6a1fa5b1b3d2841ed9c5eafc3ef8",
+    "scripts/run-analysis-panel.mjs": "529af6f9eeead558cb0ddf2ff39d147af08a60e7e02aa4eaeb347d5608cf64c0"
+  },
+  "node": "v24.24.0",
+  "platform": "linux",
+  "architecture": "x64",
+  "chunkSamples": 128,
+  "durationSeconds": 1.2,
+  "correctPitchCents": 50,
+  "onsetToleranceSeconds": 0.05,
+  "eligibility": "Entire analysis window voiced with <=50 cents truth span, or entirely unvoiced; boundary windows excluded from pitch scoring",
+  "baseline": "Independent mean-centered zero-crossing estimate over the same full window; RMS >=1e-4 and 65..1200 Hz gate",
+  "confidence": "Heuristic periodicity and candidate competition score, not a calibrated probability",
+  "timing": "Node CPU time includes frame analysis, truth evaluation and event collection; onset availability is a sample-clock quantity, not wall-clock or device I/O latency",
+  "sourceFilesDifferingFromHead": [
+    "src/audio/analysis/OnsetDetector.ts",
+    "src/audio/analysis/PitchEstimator.ts"
+  ],
+  "sourceWorktreeDirty": true,
+  "sourceGitHeadMeaning": "Base commit at execution. Exact executed file contents are identified by sourceSha256; differing files are listed explicitly."
+}

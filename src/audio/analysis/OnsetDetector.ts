@@ -53,7 +53,9 @@ export class OnsetDetector {
     const strength = triggered ? Math.min(1, (previous.flux - previous.threshold) / Math.max(.1, previous.threshold)) : 0;
     if (triggered) this.lastOnset = previous.time;
     this.olderFlux = previous?.flux ?? 0;
-    this.previous = { flux, threshold, rms, time: clock.centerTime, rising: previous === null || rms >= previous.rms * .98 };
+    // A small spectral fluctuation needs a material level rise; a strong spectral
+    // change can mark a new pitch at similar level. Both reject falling tails.
+    this.previous = { flux, threshold, rms, time: clock.centerTime, rising: previous === null || rms >= previous.rms * 1.06 || (flux >= .35 && rms >= previous.rms * .98) };
     this.previousSpectrum.set(spectrum);
     this.history.push(flux); if (this.history.length > 31) this.history.shift();
     this.lastAvailable = clock.availableTime;

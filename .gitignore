@@ -5,3 +5,6 @@ playwright-report
 test-results
 .gstack
 *.tsbuildinfo
+
+/benchmarks/analysis_v1/results.json
+/benchmarks/analysis_v2/results.json
