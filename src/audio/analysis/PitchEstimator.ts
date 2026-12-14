@@ -15,6 +15,7 @@ export interface PitchObservation {
   dc: number;
   clippingFraction: number;
   zcr: number;
+  outsideRangeFrequency: number | null;
   /** Ephemeral spectrum workspace. Copy it before retaining an observation. */
   spectrum: Float64Array;
 }
@@ -75,20 +76,23 @@ export class PitchEstimator {
     const minima: PitchCandidate[] = [];
     const minLag = Math.max(2, Math.floor(sampleRate / fmax));
     const maxLag = Math.ceil(sampleRate / fmin);
-    for (let lag = minLag; lag <= maxLag; lag += 1) {
+    let outsideRangeFrequency: number | null = null;
+    for (let lag = 2; lag <= maxLag; lag += 1) {
       const left = this.normalizedDifference[lag - 1]!, center = this.normalizedDifference[lag]!, right = this.normalizedDifference[lag + 1]!;
       if (center > left || center >= right) continue;
       const curvature = left - 2 * center + right;
       const delta = curvature > 1e-15 ? Math.max(-.5, Math.min(.5, (left - right) / (2 * curvature))) : 0;
       const frequency = sampleRate / (lag + delta);
-      if (frequency < fmin || frequency > fmax) continue;
       const difference = Math.max(0, center - .25 * (left - right) * delta);
+      // An above-band primitive period must not become an in-band subharmonic.
+      if (frequency > fmax && difference < yinThreshold && outsideRangeFrequency === null) outsideRangeFrequency = frequency;
+      if (lag < minLag || frequency < fmin || frequency > fmax) continue;
       minima.push({ frequency, lag: lag + delta, difference, periodicity: Math.max(0, Math.min(1, 1 - difference)) });
     }
     const first = minima.find((candidate) => candidate.difference < yinThreshold);
     const ordered = [...minima].sort((a, b) => a.difference - b.difference || b.frequency - a.frequency);
     const candidate = first ?? ordered[0] ?? null;
     const candidates = candidate ? [candidate, ...ordered.filter((value) => value !== candidate).slice(0, 7)] : [];
-    return { candidate, candidates, rms, peak, dc, clippingFraction: clipped / size, zcr: crossings / (size - 1), spectrum: this.spectrum };
+    return { candidate, candidates, rms, peak, dc, clippingFraction: clipped / size, zcr: crossings / (size - 1), outsideRangeFrequency, spectrum: this.spectrum };
   }
 }
