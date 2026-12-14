@@ -1,0 +1,30 @@
+import { mkdirSync, existsSync, writeFileSync, renameSync, readFileSync, readdirSync } from 'node:fs';
+import { resolve, dirname, join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { performance } from 'node:perf_hooks';
+import { StreamingAnalyzer } from '../src/audio/analysis/StreamingAnalyzer';
+import { generateScene, panelSpecs } from '../src/audio/analysis/SyntheticScene';
+import { evaluateFrame, matchOnsets, summarizePitch } from '../src/audio/analysis/Evaluation';
+
+const args = process.argv.slice(2);
+if (args.length !== 2 || args[0] !== '--output' || !args[1]) throw new Error('Usage: vite-node scripts/run-analysis-panel.mjs --output NEW_DIRECTORY');
+const output = resolve(args[1]); if (existsSync(output)) throw new Error('Output must be a new directory');
+const temporary = `${output}.partial-${process.pid}`; mkdirSync(dirname(output), { recursive: true }); mkdirSync(temporary);
+const sourcePaths = readdirSync('src/audio/analysis').filter((name) => name.endsWith('.ts')).map((name) => `src/audio/analysis/${name}`).concat(['scripts/run-analysis-panel.mjs']);
+const hashes = Object.fromEntries(sourcePaths.map((path) => [path, createHash('sha256').update(readFileSync(path)).digest('hex')]));
+const cases = panelSpecs().map((spec) => {
+  const scene = generateScene(spec), analyzer = new StreamingAnalyzer(spec.sampleRate), rows = [], events = [];
+  const start = performance.now();
+  for (let i = 0; i < scene.samples.length; i += 128) analyzer.push(scene.samples.subarray(i, i + 128), (frame) => { rows.push(evaluateFrame(scene, frame)); events.push(...frame.notes.events); });
+  events.push(...analyzer.finish());
+  const runtimeMs = performance.now() - start;
+  const predicted = rows.filter((row) => row.onsetTime !== null).map((row) => ({ time: row.onsetTime, available: row.onsetAvailable }));
+  return { spec, durationSeconds: scene.durationSeconds, config: analyzer.config, runtimeMs, pitch: summarizePitch(rows), zeroCrossing: summarizePitch(rows, true), onsets: matchOnsets(scene.onsetSamples.map((sample) => sample / spec.sampleRate), predicted), events, frames: rows };
+});
+const report = { schemaVersion: 1, scope: 'Deterministic synthetic monophonic controls; no natural-recording or hardware-latency claim', cases };
+const protocol = { schemaVersion: 1, sourceGitHead: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), sourceSha256: hashes, node: process.version, platform: process.platform, architecture: process.arch, chunkSamples: 128, durationSeconds: 1.2, correctPitchCents: 50, onsetToleranceSeconds: .05, eligibility: 'Entire analysis window voiced with <=50 cents truth span, or entirely unvoiced; boundary windows excluded from pitch scoring', baseline: 'Independent mean-centered zero-crossing estimate over the same full window; RMS >=1e-4 and 65..1200 Hz gate', confidence: 'Heuristic periodicity and candidate competition score, not a calibrated probability', timing: 'Node CPU time includes frame analysis, truth evaluation and event collection; onset availability is a sample-clock quantity, not wall-clock or device I/O latency' };
+writeFileSync(join(temporary, 'results.json'), JSON.stringify(report) + '\n');
+writeFileSync(join(temporary, 'protocol.json'), JSON.stringify(protocol, null, 2) + '\n');
+renameSync(temporary, output);
+console.log(JSON.stringify({ output, cases: cases.length, frames: cases.reduce((sum, item) => sum + item.frames.length, 0) }));
