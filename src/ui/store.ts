@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { PaletteId } from '../materials/palette';
 
-export type InputMode = 'none' | 'microphone' | 'midi' | 'audio' | 'silent';
+export type InputMode = 'none' | 'microphone' | 'midi' | 'audio' | 'silent' | 'reference';
 export type QualityLevel = 'auto' | 'exhibition' | 'high' | 'balanced' | 'low';
 
 /**

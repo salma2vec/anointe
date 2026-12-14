@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AudioEngine } from '../audio/AudioEngine';
+import { AudioEngine, type AudioFeatureFrame } from '../audio/AudioEngine';
+import { AudioNoteBridge } from '../audio/AudioNoteBridge';
+import { AudioInspector } from './AudioInspector';
 import { MidiEngine } from '../audio/MidiEngine';
 import { PALETTES } from '../materials/palette';
 import { RealtimeEngine } from '../engine/RealtimeEngine';
@@ -71,6 +73,7 @@ const STATUS_BY_MODE: Record<InputMode, string> = {
   midi: 'Reaching for MIDI',
   audio: 'Waiting for a recording',
   silent: 'Silent studio',
+  reference: 'Reference ready; start a generated tone',
 };
 
 export function LiveStudio({ mode }: { mode: InputMode }) {
@@ -89,6 +92,12 @@ export function LiveStudio({ mode }: { mode: InputMode }) {
   const [keysDown, setKeysDown] = useState<ReadonlySet<string>>(new Set());
   const [strikes, setStrikes] = useState(0);
   const [metrics, setMetrics] = useState({ fps: 0, forms: 0, latencyMs: 0 });
+  const [analysisFrame, setAnalysisFrame] = useState<AudioFeatureFrame | null>(null);
+  const [referenceFrequency, setReferenceFrequency] = useState(440);
+  const [referenceRunning, setReferenceRunning] = useState(false);
+  const [referenceAudible, setReferenceAudible] = useState(false);
+  const referenceStart = useRef<(() => Promise<void>) | null>(null);
+  const chooseRecording = useRef<(() => void) | null>(null);
   const state = useAppStore();
   const set = state.set;
 
@@ -185,6 +194,16 @@ export function LiveStudio({ mode }: { mode: InputMode }) {
     let cancelled = false;
     let inputAudio: AudioEngine | undefined;
     let midi: MidiEngine | undefined;
+    let lastInspectorAt = -Infinity;
+    const bridge = new AudioNoteBridge(strike, releaseNote);
+    const consume = (frame: AudioFeatureFrame) => {
+      if (cancelled) return;
+      const now = performance.now(), current = useAppStore.getState();
+      engine.current?.updateAudio(Math.min(1, frame.low * current.gain * 2.4), Math.min(1, frame.mid * current.gain * 2.2), Math.min(1, frame.high * current.gain * 1.8), Math.min(1, frame.rms * current.gain * 3.2));
+      bridge.consume(frame, now, current.gain * (.5 + current.sensitivity));
+      if (now - lastInspectorAt >= 150) { setAnalysisFrame(frame); lastInspectorAt = now; }
+    };
+    const createAudio = () => new AudioEngine({ onEnded: () => { bridge.clear(); if (!cancelled) setStatus('Recording ended; choose another recording'); }, onError: (message) => { bridge.clear(); if (!cancelled) setStatus(message); } });
     const start = async () => {
       try {
         if (mode === 'midi') {
@@ -200,80 +219,30 @@ export function LiveStudio({ mode }: { mode: InputMode }) {
           }
           setStatus(devices.length ? devices.join(', ') : 'MIDI ready — awaiting a device');
         } else if (mode === 'microphone') {
-          let lastImpulseAt = 0;
-          let adaptiveFloor = 0.0025;
-          let heardSound = false;
-          inputAudio = new AudioEngine();
-          audio.current = inputAudio;
-          await inputAudio.startMicrophone((frame) => {
-            const now = performance.now();
-            const gain = useAppStore.getState().gain;
-            const sensitivity = useAppStore.getState().sensitivity;
-            const activity = Math.max(frame.rms * gain, frame.peak * gain * 0.32);
-            engine.current?.updateAudio(
-              Math.min(1, frame.low * gain * 2.4),
-              Math.min(1, frame.mid * gain * 2.2),
-              Math.min(1, frame.high * gain * 1.8),
-              Math.min(1, activity * 3.2),
-            );
-            if (activity < adaptiveFloor * 2.2) {
-              adaptiveFloor = adaptiveFloor * 0.997 + activity * 0.003;
-            }
-            const audible = activity > Math.max(0.0025, adaptiveFloor * 1.45);
-            const sharpAttack = frame.onset > 0.025 / Math.max(0.25, sensitivity);
-            const cadence = sharpAttack ? 72 : heardSound ? 520 : 0;
-            if (audible && now - lastImpulseAt >= cadence) {
-              const pressure = Math.min(
-                1,
-                Math.max(
-                  0.1,
-                  ((activity - adaptiveFloor) * 15 + frame.onset * 0.9) * (0.85 + sensitivity),
-                ),
-              );
-              const note = 34 + Math.round(frame.pitch * 50);
-              strike(note, pressure, now, false);
-              lastImpulseAt = now;
-              if (!heardSound) {
-                heardSound = true;
-                setStatus('Microphone active — sound is shaping matter');
-              }
-            }
-          });
+          inputAudio = createAudio(); audio.current = inputAudio;
+          await inputAudio.startMicrophone(consume);
           if (!cancelled) setStatus('Listening through microphone');
         } else if (mode === 'audio') {
-          const input = document.createElement('input');
-          input.type = 'file';
-          input.accept = 'audio/*';
+          const input = document.createElement('input'); input.type = 'file'; input.accept = 'audio/*';
           input.onchange = async () => {
-            const file = input.files?.[0];
-            if (!file) return;
+            const file = input.files?.[0]; if (!file || cancelled) return;
             try {
-              inputAudio = new AudioEngine();
-              audio.current = inputAudio;
-              await inputAudio.openFile(file, (frame) => {
-                const gain = useAppStore.getState().gain;
-                const sensitivity = useAppStore.getState().sensitivity;
-                engine.current?.updateAudio(
-                  Math.min(1, frame.low * gain),
-                  Math.min(1, frame.mid * gain),
-                  Math.min(1, frame.high * gain),
-                  Math.min(1, frame.rms * gain),
-                );
-                if (frame.onset > 0.12 / Math.max(0.25, sensitivity)) {
-                  strike(
-                    38 + Math.round(frame.pitch * 45),
-                    Math.min(1, frame.peak * gain * 3),
-                    performance.now(),
-                    false,
-                  );
-                }
-              });
-              setStatus(file.name);
-            } catch {
-              setStatus('That recording could not be decoded — try another file');
-            }
+              inputAudio?.stop(); bridge.clear();
+              inputAudio = createAudio(); audio.current = inputAudio;
+              await inputAudio.openFile(file, consume);
+              if (!cancelled) setStatus(file.name);
+            } catch { if (!cancelled) setStatus('That recording could not be decoded; try another file'); }
           };
-          input.click();
+          chooseRecording.current = () => input.click(); input.click();
+        } else if (mode === 'reference') {
+          referenceStart.current = async () => {
+            try {
+              inputAudio?.stop(); bridge.clear();
+              inputAudio = createAudio(); audio.current = inputAudio;
+              await inputAudio.startReference(440, consume);
+              if (!cancelled) { setReferenceRunning(true); setReferenceFrequency(440); setReferenceAudible(false); setStatus('Generated reference active; no microphone access'); }
+            } catch (error) { if (!cancelled) setStatus(error instanceof Error ? error.message : 'Reference source could not start'); }
+          };
         } else {
           setStatus(silentStatus());
         }
@@ -294,7 +263,8 @@ export function LiveStudio({ mode }: { mode: InputMode }) {
     void start();
     return () => {
       cancelled = true;
-      inputAudio?.stop();
+      referenceStart.current = null; chooseRecording.current = null;
+      inputAudio?.stop(); bridge.clear();
       midi?.disconnect();
     };
   }, [mode, strike, releaseNote]);
@@ -481,6 +451,18 @@ export function LiveStudio({ mode }: { mode: InputMode }) {
             </i>
           ))}
         </div>
+      )}
+      {(mode === 'microphone' || mode === 'audio' || mode === 'reference') && (
+        <AudioInspector frame={analysisFrame}>
+          {mode === 'audio' && <button onClick={() => chooseRecording.current?.()}>Choose recording</button>}
+          {mode === 'reference' && <>
+            <button onClick={() => { void referenceStart.current?.(); }}>{referenceRunning ? 'Restart reference' : 'Start reference'}</button>
+            <label>Reference frequency <select aria-label="Reference frequency" value={referenceFrequency} disabled={!referenceRunning} onChange={(event) => { const value = Number(event.target.value); setReferenceFrequency(value); audio.current?.setReferenceFrequency(value); }}>
+              <option value={110}>110 Hz</option><option value={220}>220 Hz</option><option value={440}>440 Hz</option><option value={880}>880 Hz</option>
+            </select></label>
+            <label><input type="checkbox" checked={referenceAudible} disabled={!referenceRunning} onChange={(event) => { setReferenceAudible(event.target.checked); audio.current?.setReferenceAudible(event.target.checked); }} />Hear reference</label>
+          </>}
+        </AudioInspector>
       )}
       <footer className="studio-footer">
         <div className="input-status" role="status" aria-live="polite">

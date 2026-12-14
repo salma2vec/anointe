@@ -58,6 +58,7 @@ export function InputChooser({
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onBack();
+      if (event.key === '5') onChoose('reference');
       const index = Number(event.key) - 1;
       const option = options[index];
       if (option && event.key >= '1' && event.key <= '4') onChoose(option.mode);
@@ -96,6 +97,7 @@ export function InputChooser({
           </button>
         ))}
       </div>
+      <button className="reference-choice" onClick={() => onChoose('reference')}>Reference tone <small>Check measured pitch with a generated signal. Starts muted.</small></button>
       <footer>
         <span>
           <kbd>1–4</kbd> choose · <kbd>esc</kbd> return

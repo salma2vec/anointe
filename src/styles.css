@@ -1110,3 +1110,18 @@ select:focus-visible,
     animation: none;
   }
 }
+
+.reference-choice { display: block; margin: 1rem auto 0; padding: .7rem 1.2rem; border: 1px solid #63594d66; border-radius: 4px; color: #332d27; background: #f2ebdcdd; cursor: pointer; }
+.reference-choice small { display: block; margin-top: .3rem; font-size: .75rem; }
+.audio-inspector { position: absolute; left: 1.5rem; bottom: 7.5rem; z-index: 6; width: min(25rem, calc(100% - 3rem)); padding: 1rem; color: #29251f; background: #f4eedfe8; border: 1px solid #71634d55; border-radius: .5rem; font-family: 'Instrument Sans Variable', sans-serif; }
+.analysis-controls { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+.analysis-controls button, .analysis-controls select { color: #29251f; background: #fff8e9; border: 1px solid #8a7d68; border-radius: 3px; padding: .3rem .45rem; font-size: .75rem; }
+.analysis-controls label { font-size: .75rem; }
+.analysis-reading { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; margin: .75rem 0; }
+.analysis-reading span { font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; }
+.analysis-reading output { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.analysis-details { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; font-size: .7rem; }
+.analysis-details b { display: block; font-size: .8rem; font-weight: 500; margin-top: .1rem; }
+.audio-inspector small { display: block; font-size: .65rem; line-height: 1.4; margin-top: .7rem; }
+.ui-hidden .audio-inspector { display: none; }
+@media (max-width: 600px) { .audio-inspector { left: 1rem; width: calc(100% - 2rem); bottom: 6rem; padding: .75rem; } }
